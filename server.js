@@ -8,9 +8,10 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ADMIN_PIN = process.env.ADMIN_PIN || '1234'; // CHANGE in production
+const BOARD_NAME = process.env.BOARD_NAME || 'Prefabrication';
 const BOARD_KEY = process.env.BOARD_KEY || '';     // optional: require ?key=... on the TV board
-// Production stages, in order. Override with STAGES="Queued,Cut,Assemble,QC,Ready,Shipped"
-const STAGES = (process.env.STAGES || 'Queued,Cut,Assemble,QC,Ready,Shipped').split(',').map(s => s.trim());
+// Production stages, in order. Override with STAGES="A,B,C"
+const STAGES = (process.env.STAGES || 'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped').split(',').map(s => s.trim());
 const DONE = STAGES[STAGES.length - 1];
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -18,7 +19,12 @@ const db = new DatabaseSync(path.join(DATA_DIR, 'shop.db'));
 db.exec(`
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  job TEXT NOT NULL,          -- job / project name
+  job TEXT NOT NULL,          -- job number / project (e.g. ATL16)
+  wo TEXT DEFAULT '',         -- work order number (e.g. FAB-0024)
+  crew TEXT DEFAULT '',       -- assigned crew
+  budget_hours REAL DEFAULT 0,
+  actual_hours REAL DEFAULT 0,
+  hold INTEGER DEFAULT 0,     -- 1 = on hold / awaiting material
   jobsite TEXT DEFAULT '',    -- delivery location
   item TEXT NOT NULL,         -- what we're building (e.g. "Bathroom pods", "Pipe spools")
   qty INTEGER DEFAULT 1,
@@ -33,14 +39,15 @@ CREATE TABLE IF NOT EXISTS orders (
 );`);
 
 const now = () => new Date().toISOString();
-const FIELDS = ['job', 'jobsite', 'item', 'qty', 'qty_done', 'stage', 'due', 'priority', 'next_step', 'notes'];
+const FIELDS = ['job', 'wo', 'crew', 'budget_hours', 'actual_hours', 'hold', 'jobsite', 'item', 'qty', 'qty_done', 'stage', 'due', 'priority', 'next_step', 'notes'];
 
 function clean(body, partial) {
   const o = {};
   for (const f of FIELDS) {
     if (body[f] === undefined) continue;
     let v = body[f];
-    if (['qty', 'qty_done', 'priority'].includes(f)) v = Math.max(0, parseInt(v, 10) || 0);
+    if (['qty', 'qty_done', 'priority', 'hold'].includes(f)) v = Math.max(0, parseInt(v, 10) || 0);
+    else if (['budget_hours', 'actual_hours'].includes(f)) v = Math.max(0, parseFloat(v) || 0);
     else v = String(v).slice(0, 500);
     o[f] = v;
   }
@@ -49,6 +56,10 @@ function clean(body, partial) {
   if (!partial && !o.stage) o.stage = STAGES[0];
   return o;
 }
+
+const clients = new Set();
+const broadcast = () => { for (const r of clients) r.write('data: changed\n\n'); };
+setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 25000).unref();
 
 const q = {
   all: () => db.prepare('SELECT * FROM orders ORDER BY id DESC').all(),
@@ -63,6 +74,7 @@ function insert(o) {
   const cols = Object.keys(o).concat('updated_at');
   const vals = Object.values(o).concat(now());
   const r = db.prepare(`INSERT INTO orders (${cols}) VALUES (${cols.map(() => '?')})`).run(...vals);
+  broadcast();
   return q.get(Number(r.lastInsertRowid));
 }
 function update(id, o) {
@@ -73,20 +85,22 @@ function update(id, o) {
   if (o.stage && o.stage !== DONE) sets.shipped_at = null;
   const keys = Object.keys(sets);
   db.prepare(`UPDATE orders SET ${keys.map(k => k + '=?')} WHERE id=?`).run(...keys.map(k => sets[k]), id);
+  broadcast();
   return q.get(id);
 }
 
 if (process.env.SEED === '1' && !db.prepare('SELECT 1 FROM orders').get()) {
   const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   [
-    ['Riverside Tower L3', 'Riverside, 120 Main St', 'MEP pipe spools', 24, 10, 'Assemble', d(2), 1, 'Finish welds, then pressure test'],
-    ['Harbor Clinic', 'Harbor Clinic Wing B', 'Headwall units', 12, 12, 'QC', d(1), 0, 'Final inspection, label crates'],
-    ['Oak Street Lofts', 'Oak St & 4th', 'Bathroom wall panels', 40, 0, 'Cut', d(5), 0, 'Panels cut Thursday, assemble Friday'],
-    ['Westgate Mall Reno', 'Westgate Mall', 'Duct riser assemblies', 8, 0, 'Queued', d(9), 0, 'Waiting on sheet metal delivery'],
-    ['City Hall Annex', 'City Hall, Dock 2', 'Electrical racks', 16, 16, 'Ready', d(0), 1, 'Load truck by 2pm'],
-    ['Pine Ridge School', 'Pine Ridge Elementary', 'Corridor rough-in kits', 30, 5, 'Assemble', d(-1), 0, 'OVERDUE: need 2 more crew today'],
-  ].forEach(([job, jobsite, item, qty, qty_done, stage, due, priority, next_step]) =>
-    insert({ job, jobsite, item, qty, qty_done, stage, due, priority, next_step, notes: '' }));
+    ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Fabrication', d(3), 1, 'Shop Crew 2', 80, 56, 0, 'Finish welds, then QC'],
+    ['ATL18', 'FAB-0025', 'Conduit racks', 12, 0, 'Material Staging', d(6), 0, 'Shop Crew 1', 40, 0, 0, 'Allocate material'],
+    ['ATL16', 'FAB-0026', 'Strut assemblies', 48, 10, 'Cutting & Prep', d(2), 0, 'Shop Crew 3', 60, 20, 0, 'Finish cutting'],
+    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Fabrication', d(-1), 0, 'Shop Crew 2', 50, 55, 0, 'OVERDUE: add crew'],
+    ['ATL18', 'FAB-0028', 'Panel assemblies', 8, 8, 'QC', d(1), 0, 'QC', 10, 6, 0, 'Inspect and sign off'],
+    ['ATL22', 'FAB-0029', 'Hanger assemblies', 40, 40, 'Packaging & Staging', d(0), 1, 'Shipping', 16, 12, 0, 'Load truck by 2pm'],
+    ['ATL22', 'FAB-0030', 'Conduit bends', 36, 0, 'Procurement', d(8), 0, '', 30, 0, 1, 'Awaiting conduit delivery'],
+  ].forEach(([job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step]) =>
+    insert({ job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step, notes: '' }));
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -107,9 +121,18 @@ http.createServer(async (req, res) => {
   try {
     if (p === '/healthz') return send(res, 200, 'ok', 'text/plain');
 
+    if (p === '/api/stream') {
+      if (BOARD_KEY && !eq(url.searchParams.get('key') || '', BOARD_KEY)) return send(res, 401, { error: 'key required' });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write('retry: 3000\n\n');
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+
     if (p === '/api/board' && req.method === 'GET') {
       if (BOARD_KEY && !eq(url.searchParams.get('key') || '', BOARD_KEY)) return send(res, 401, { error: 'key required' });
-      return send(res, 200, { stages: STAGES, orders: q.board(), now: now() });
+      return send(res, 200, { name: BOARD_NAME, stages: STAGES, orders: q.board(), now: now() });
     }
 
     if (p.startsWith('/api/')) {
@@ -121,7 +144,7 @@ http.createServer(async (req, res) => {
         const r = update(+m[1], clean(await readBody(req), true));
         return r ? send(res, 200, r) : send(res, 404, { error: 'not found' });
       }
-      if (m && req.method === 'DELETE') { db.prepare('DELETE FROM orders WHERE id=?').run(+m[1]); return send(res, 200, { ok: true }); }
+      if (m && req.method === 'DELETE') { db.prepare('DELETE FROM orders WHERE id=?').run(+m[1]); broadcast(); return send(res, 200, { ok: true }); }
       return send(res, 404, { error: 'not found' });
     }
 
