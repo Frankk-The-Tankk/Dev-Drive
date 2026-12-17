@@ -219,12 +219,12 @@ function stop() {
 test('settings: read, validate, save; TV payload follows them', async () => {
   await stop(); await start();
   const g = await json(await call('/api/settings'));
-  assert.equal(g.name, 'Andrew Electric'); assert.equal(g.stages.length, 10); assert.deepEqual(g.production, [3, 4, 5]);
+  assert.equal(g.name, 'Andrew Electric'); assert.equal(g.stages.length, 9); assert.deepEqual(g.production, [3, 4, 5]);
   assert.equal(g.dueSoonDays, 2); assert.equal(g.pageSeconds, 10);
   assert.equal(g.info.boardKeySet, false); assert.equal(typeof g.info.orders, 'number'); assert.ok(g.info.lastBackup);
   assert.equal((await call('/api/settings', { pin: null })).status, 401, 'settings need the PIN');
   for (const bad of [{}, { name: '' }, { name: 'x'.repeat(61) }, { dueSoonDays: 99 }, { dueSoonDays: 1.5 }, { pageSeconds: 1 },
-    { stages: ['a', 'b'] }, { stages: g.stages.map(() => 'same') }, { stages: g.stages.map((s, i) => i ? s : '  ') }, { production: [9] }, { production: [1, 1] }, { production: 'x' }])
+    { stages: ['a', 'b'] }, { stages: g.stages.map(() => 'same') }, { stages: g.stages.map((s, i) => i ? s : '  ') }, { production: [8] }, { production: [1, 1] }, { production: 'x' }])
     assert.equal((await call('/api/settings', { method: 'PUT', body: bad })).status, 400, JSON.stringify(bad));
   const r = await call('/api/settings', { method: 'PUT', body: { name: 'AE Prefab', dueSoonDays: '3', pageSeconds: 15, production: [4] } });
   assert.equal(r.status, 200);
@@ -236,7 +236,7 @@ test('settings: renaming stages moves every job, swaps work, and survives restar
   const a = await json(await mk({ stage: 'QA/QC' })), c = await json(await mk({ stage: 'Assembly' })), z = await json(await mk({ stage: 'Shipped to Site' }));
   const g = await json(await call('/api/settings'));
   const names = g.stages.slice(); names[4] = 'QA/QC'; names[6] = 'Assembly';          // swap Assembly <-> QA/QC
-  names[9] = 'Delivered';
+  names[8] = 'Delivered';
   assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names } })).status, 200);
   const o = (await json(await call('/api/orders'))).orders, cat = (await json(await call('/api/catalog?q='))).orders;
   assert.equal(o.find(x => x.id === a.id).stage, 'Assembly'); assert.equal(o.find(x => x.id === c.id).stage, 'QA/QC');
@@ -246,19 +246,19 @@ test('settings: renaming stages moves every job, swaps work, and survives restar
   assert.ok(s.shipped_at); assert.equal(s.qty_done, 3);
   assert.equal((await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Shipped to Site' } })).status, 400, 'old name is gone');
   // renames keep jobs in the same POSITION; swapping the last two names must leave shipping rules consistent
-  const names2 = names.slice(); [names2[8], names2[9]] = [names2[9], names2[8]];
-  const sw = await json(await mk({ stage: names[8], qty: 5 }));
+  const names2 = names.slice(); [names2[7], names2[8]] = [names2[8], names2[7]];
+  const sw = await json(await mk({ stage: names[7], qty: 5 }));
   assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names2 } })).status, 200);
   const o2 = (await json(await call('/api/orders'))).orders, cat2 = (await json(await call('/api/catalog?q='))).orders;
-  assert.equal(o2.find(x => x.id === sw.id).stage, names2[8]);
+  assert.equal(o2.find(x => x.id === sw.id).stage, names2[7]);
   assert.equal(o2.find(x => x.id === sw.id).shipped_at, null, 'job in an active position is not shipped');
-  assert.equal(cat2.find(x => x.id === z.id).stage, names2[9]);
+  assert.equal(cat2.find(x => x.id === z.id).stage, names2[8]);
   assert.ok(cat2.find(x => x.id === z.id).shipped_at, 'job in the last position stays shipped');
   assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names2.map((x, i) => i === 0 ? '__renaming_1__' : x) } })).status, 400);
   await call('/api/settings', { method: 'PUT', body: { stages: names } });   // swap back
   await stop(); await start({ DATA_DIR: dir });
   const g2 = await json(await call('/api/settings'));
-  assert.equal(g2.stages[9], 'Delivered'); assert.equal(g2.name, 'AE Prefab', 'settings persist across restarts');
+  assert.equal(g2.stages[8], 'Delivered'); assert.equal(g2.name, 'AE Prefab', 'settings persist across restarts');
   assert.equal((await json(await call('/api/orders'))).orders.find(x => x.id === a.id).stage, 'Assembly');
 });
 
@@ -280,21 +280,29 @@ test('settings: PIN change, old PIN stops working, reset variable restores the e
 });
 
 // ---- Workflow v2: NETA option, due date rule, materials, files, build-sheet reading, catalog ----------------
-test('stages: the 10-step workflow, NETA is optional per job', async () => {
+test('stages: the 9-step workflow; NETA is a checkbox on the job, not a stage', async () => {
   await stop(); await start();
   const g = await json(await call('/api/settings'));
-  assert.deepEqual(g.stages, ['Request', 'Material Procurement', 'Kitting Storage', 'Kitting', 'Assembly', 'Labeling', 'QA/QC', 'NETA Testing', 'Ready to Ship', 'Shipped to Site']);
-  const no = await json(await mk({ stage: 'QA/QC', neta: 0 })), yes = await json(await mk({ stage: 'QA/QC', neta: 1 }));
-  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { stage: 'NETA Testing' } })).status, 400, 'no NETA, no NETA stage');
-  assert.equal((await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { stage: 'NETA Testing' } })).status, 200);
-  // switching NETA off while the job sits in NETA moves it on
-  const moved = await json(await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { neta: 0 } }));
-  assert.equal(moved.stage, 'Ready to Ship');
-  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta: 1, stage: 'NETA Testing' } })).status, 200, 'ticking NETA and moving in one save works');
+  assert.deepEqual(g.stages, ['Request', 'Material Procurement', 'Kitting Storage', 'Kitting', 'Assembly', 'Labeling', 'QA/QC', 'Ready to Ship', 'Shipped to Site']);
+  const no = await json(await mk({ stage: 'QA/QC' })), yes = await json(await mk({ stage: 'QA/QC', neta: 1 }));
+  assert.equal(no.neta, 0); assert.equal(yes.neta, 1); assert.equal(yes.neta_done, 0);
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } })).status, 200, 'no NETA, no gate');
+  const blocked = await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } });
+  assert.equal(blocked.status, 400); assert.match((await json(blocked)).error, /NETA/);
+  assert.equal((await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { stage: 'Shipped to Site' } })).status, 400, 'cannot skip past it either');
+  assert.equal((await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { neta_done: 1, stage: 'Ready to Ship' } })).status, 200, 'complete + move in one save');
+  const back = await json(await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { stage: 'Assembly' } }));
+  assert.equal(back.neta_done, 1, 'going back keeps the result');
+  // turning NETA off clears "complete"; "complete" without NETA is ignored
+  const off = await json(await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { neta: 0 } })); assert.equal(off.neta_done, 0);
+  const nd = await json(await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta_done: 1 } })); assert.equal(nd.neta_done, 0);
+  // NETA wanted later: a job already at Ready to Ship stays put (only moves are gated)
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta: 1 } })).status, 200);
   assert.equal((await call('/api/orders', { method: 'POST', body: { job: 'J', item: 'I', neta: 'maybe' } })).status, 400);
+  assert.equal((await call('/api/orders', { method: 'POST', body: { job: 'J', item: 'I', due: '2030-01-01', neta: 1, stage: 'Ready to Ship' } })).status, 400, 'created straight into Ready to Ship still needs NETA');
   const board = await json(await call('/api/board', { pin: null }));
-  assert.equal(board.netaStage, 'NETA Testing'); assert.equal(typeof board.shipped7d, 'number');
-  assert.ok(board.orders.every(o => 'neta' in o));
+  assert.equal(board.netaStage, undefined); assert.equal(typeof board.shipped7d, 'number');
+  assert.ok(board.orders.every(o => 'neta' in o && 'neta_done' in o));
 });
 
 test('a delivery date is required once a job leaves Request', async () => {

@@ -5,9 +5,9 @@ A live production board for the warehouse TV, plus a tablet/PC page for the crew
 * **TV board:** `https://YOUR-URL/`  (read-only, updates within a second or two)
 * **Update page:** `https://YOUR-URL/admin`  (PIN protected, works on phones, tablets and PCs)
 
-Stages: Request → Material Procurement → Kitting Storage → Kitting → Assembly → Labeling → QA/QC → NETA Testing (optional) → Ready to Ship → Shipped to Site.
+Stages: Request → Material Procurement → Kitting Storage → Kitting → Assembly → Labeling → QA/QC → Ready to Ship → Shipped to Site.
 
-* **NETA is per job.** The job form has a "Requires NETA testing" box. Jobs without it skip that stage (Advance/Back jump over it, and it cannot be chosen), and the NETA column only appears on the TV while a job needs it.
+* **NETA is a checkbox on the job, not a stage or a column.** The job form has "Requires NETA testing" and "NETA testing complete". Jobs that need NETA carry a NETA tag on the TV (a green "NETA ✓" once complete) and cannot be moved to Ready to Ship until NETA testing is marked complete. Jobs that do not need it are never held up.
 * **Request** is where the project manager uploads the build sheet and sets the delivery date. A job cannot leave Request without a delivery date.
 * **Material Procurement:** each job has a material checklist (typed in, pasted several lines at a time, or read from the build sheet PDF) that the PM ticks off as material arrives. The TV shows "Material 7/12" on the card until the job reaches Labeling.
 * **Shipped to Site** is the end of the workflow: the job leaves the board at once and is kept in the **Catalog** (searchable on the update page, with its materials and files).
@@ -44,7 +44,7 @@ Settings are saved in the database (so they are included in backups). Once saved
 | `BOARD_KEY` | Optional. If set, the TV address must end in `/?key=THE_KEY`. Recommended if the server is reachable from the internet. |
 | `BOARD_NAME` | Starting value for the board name (default `Andrew Electric`); the Settings screen takes over after its first save. |
 | `ANTHROPIC_API_KEY` | Optional. Turns on "Read the material list from the build sheet". The PM's PDF is sent to Anthropic's API (outbound HTTPS to `api.anthropic.com` must be allowed) and the suggested list comes back for the PM to check; nothing is saved until the PM adds it. Without a key the button is hidden and everything else works. `EXTRACT_MODEL` (default `claude-sonnet-5-5`) and `ANTHROPIC_API_URL` are optional overrides. |
-| `STAGES` | Starting stage list (comma-separated, last one = shipped; the stage named `NETA Testing` is the optional one); the Settings screen can rename them afterwards. Adding or removing stages after go-live: change `STAGES` and move any stranded jobs, which show in an "Unknown stage" column until you do. The Settings screen's saved stage list takes priority over this variable. |
+| `STAGES` | Starting stage list (comma-separated, last one = shipped); the Settings screen can rename them afterwards. Adding or removing stages after go-live: change `STAGES` and move any stranded jobs, which show in an "Unknown stage" column until you do. The Settings screen's saved stage list takes priority over this variable. |
 | `DATA_DIR` | Where the database lives. **Must be a persistent disk**, writable by the app user. |
 | `TRUST_PROXY` | Set to `1` when running behind a reverse proxy/load balancer that **appends** to `X-Forwarded-For` (nginx `$proxy_add_x_forwarded_for`, most load balancers), so the PIN lockout and connection limits use each user's real IP (the last entry). Never set it when the app is directly reachable by users. |
 | `TZ` | Time zone for backup file dates, e.g. `America/New_York`. |

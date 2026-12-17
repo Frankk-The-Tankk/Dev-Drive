@@ -45,7 +45,7 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
 .row .q,.row.q{font-size:1.1vw;font-weight:800;color:var(--text);white-space:nowrap}
 .row.over{color:var(--bad);font-weight:800}
 .row.mat{color:var(--warn);font-weight:800}.row.mat.got{color:var(--ok)}
-.tag.neta{color:var(--prod)}
+.tag.neta{color:var(--prod)}.tag.neta.ok{color:var(--ok)}
 .next{font-size:1.1vw;color:#e8edf4;margin-top:.15vw;line-height:1.2;-webkit-line-clamp:2}
 .pager{flex:none;color:var(--mute);text-align:center;font-size:1vw;padding:.15vw 0;font-weight:700}
 .empty{color:var(--mute);text-align:center;font-size:1vw;padding-top:1vw;opacity:.6}
@@ -108,7 +108,7 @@ function card(o, known) {
   sub.append(el('span', 'wo', o.wo || ''));
   if (!shipped && d !== null && d < 0) sub.append(el('span', 'tag late', 'OVERDUE ' + (-d) + 'd'));
   if (o.priority) sub.append(el('span', 'tag rush', 'RUSH'));
-  if (o.neta) sub.append(el('span', 'tag neta', 'NETA'));
+  if (o.neta) sub.append(o.neta_done ? el('span', 'tag neta ok', 'NETA ✓') : el('span', 'tag neta', 'NETA'));   // NETA testing is a flag on the job, not a column
   c.append(sub);
   c.append(el('div', 'item clamp', o.item));
   if (!shipped && o.qty > 0) {
@@ -139,8 +139,7 @@ function render() {
   $('legend-soon').textContent = DUE_SOON === 0 ? 'Due today' : 'Due within ' + DUE_SOON + ' day' + (DUE_SOON === 1 ? '' : 's');
   const all = DATA.stages, last = all[all.length - 1];       // the last stage ("Shipped") is not part of the live workflow: shipped jobs are catalogued
   const orders = DATA.orders.filter(o => o.stage !== last);
-  const neta = DATA.netaStage, anyNeta = orders.some(o => o.neta || o.stage === neta);
-  const known = all.slice(0, -1).filter(n => n !== neta || anyNeta);   // the optional NETA column only appears when a job needs it
+  const known = all.slice(0, -1);
   const stray = orders.filter(o => !known.includes(o.stage));
   const stages = stray.length ? known.concat('⚠ Unknown stage') : known;
   const stageOf = o => known.includes(o.stage) ? o.stage : '⚠ Unknown stage';
