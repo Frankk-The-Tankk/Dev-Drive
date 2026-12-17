@@ -234,9 +234,12 @@ function applyRules(o, cur) {
   if (!neta) o.neta_done = 0;                              // "complete" only means something while NETA is required
   const done = o.neta_done ?? cur?.neta_done ?? 0, due = o.due ?? cur?.due ?? '';
   const idx = STAGES.indexOf(o.stage ?? cur?.stage ?? STAGES[0]), was = cur ? STAGES.indexOf(cur.stage) : -1;
-  if (idx > 0 && !due && (o.stage !== undefined || o.due !== undefined)) throw bad('Set a delivery date before the job leaves Request');
-  if (o.stage !== undefined && idx >= STAGES.length - 2 && idx > was && neta && !done)
-    throw bad(`This job requires NETA testing. Tick "NETA testing complete" before moving it to ${STAGES[STAGES.length - 2]}.`);
+  if (idx > 0 && !due && ((o.stage !== undefined && was <= 0) || o.due !== undefined)) throw bad('Set a delivery date first (a job needs one once it leaves Request)');
+  // NETA gate: refuse a forward move into Ready to Ship / Shipped, and refuse edits that would leave a job there needing NETA and not complete
+  const late = idx >= STAGES.length - 2, moved = o.stage !== undefined && idx > was;
+  const netaEdit = (o.neta !== undefined && o.neta !== (cur?.neta ?? 0)) || (o.neta_done !== undefined && o.neta_done !== (cur?.neta_done ?? 0));
+  if (late && neta && !done && (moved || netaEdit))
+    throw bad(`This job requires NETA testing. Tick "NETA testing complete" before moving it to ${STAGES[STAGES.length - 2]}; to change NETA on a job already there, move it back first.`);
   return o;
 }
 function finalize(o, cur) {
@@ -446,7 +449,7 @@ async function extractMaterials(orderId, fileId) {
   if (extracting >= 2) throw new HttpError(503, 'Another build sheet is being read. Try again in a minute.');
   extracting++;
   try {
-    const data = fs.readFileSync(path.join(FILES_DIR, f.stored)).toString('base64');
+    let data; try { data = fs.readFileSync(path.join(FILES_DIR, f.stored)).toString('base64'); } catch { throw new HttpError(404, 'The file is missing from the server disk'); }
     let resp;
     try {
       resp = await fetch(`${ANTHROPIC_URL}/v1/messages`, {

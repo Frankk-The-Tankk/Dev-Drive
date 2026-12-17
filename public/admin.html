@@ -224,7 +224,8 @@ function draw() {
   $('list').replaceChildren(...rows);
 }
 async function loadCatalog() {
-  try { CAT = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()))).orders; if (VIEW === 'catalog') drawCatalog(); $('net').style.display = 'none'; }
+  const my = loadCatalog.seq = (loadCatalog.seq || 0) + 1;
+  try { const res = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()))).orders; if (my !== loadCatalog.seq) return; CAT = res; if (VIEW === 'catalog') drawCatalog(); $('net').style.display = 'none'; }
   catch (e) { if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); else if (e.net) $('net').style.display = 'block'; else toast(e.message, true); }
 }
 function drawCatalog() {
@@ -282,6 +283,7 @@ function openForm(o) {
   fillStages($('f_stage'), o ? o.stage : STAGES[0]); $('f_neta_done').disabled = !$('f_neta').checked;
   if (o && !STAGES.includes(o.stage)) { $('f_stage').append(new Option(o.stage, o.stage)); $('f_stage').value = o.stage; }
   $('d_hint').hidden = !!o; $('d_body').hidden = !o; $('m_review').replaceChildren();
+  $('m_name').value = $('m_qty').value = $('m_bulk').value = ''; $('f_up').value = '';
   if (o) loadDetail(o);
   $('form').classList.add('show'); $('form').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -378,17 +380,18 @@ async function addMats(items) {
   catch (e) { toast(e.message, true); return false; }
 }
 $('m_add').onclick = async () => { const name = $('m_name').value.trim(); if (!name) { toast('Type the material first', true); return; } if (await addMats([{ name, qty: $('m_qty').value.trim() }])) { $('m_name').value = ''; $('m_qty').value = ''; $('m_name').focus(); } };
-$('m_name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('m_add').click(); } };
+$('d_body').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') { e.preventDefault(); if (e.target.id === 'm_name' || e.target.id === 'm_qty') $('m_add').click(); } });   // Enter must never submit the whole job form from in here
 $('m_bulkadd').onclick = async () => {
   const items = $('m_bulk').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const k = l.lastIndexOf('|'); return k < 0 ? { name: l, qty: '' } : { name: l.slice(0, k).trim(), qty: l.slice(k + 1).trim() }; }).filter(m => m.name);
   if (!items.length) { toast('Type at least one line', true); return; }
   if (await addMats(items)) { $('m_bulk').value = ''; toast(items.length + ' added'); }
 };
 $('m_exgo').onclick = async () => {
-  const id = Number($('m_exfile').value); if (!id || !EDIT) return;
+  const id = Number($('m_exfile').value); if (!id || !EDIT) return; const jobId = EDIT.id;
   const b = $('m_exgo'); b.disabled = true; b.textContent = 'Reading… this can take up to a minute'; $('m_review').replaceChildren();
   try {
-    const j = await api(`orders/${EDIT.id}/materials/extract`, 'POST', { file_id: id });
+    const j = await api(`orders/${jobId}/materials/extract`, 'POST', { file_id: id });
+    if (!EDIT || EDIT.id !== jobId) return;   // the user opened another job while it was reading
     if (!j.items.length) { $('m_review').replaceChildren(el('p', 'sub', 'No materials were found in that PDF. Type the list in instead.')); return; }
     const rows = j.items.map(m => { const r = el('div', 'mrow'), c = el('input'); c.type = 'checkbox'; c.checked = true; c.setAttribute('aria-label', 'Include ' + m.name);
       const n = el('input'); n.type = 'text'; n.value = m.name; n.maxLength = 160; const q = el('input', 'q'); q.type = 'text'; q.value = m.qty; q.maxLength = 40; q.setAttribute('aria-label', 'Quantity');

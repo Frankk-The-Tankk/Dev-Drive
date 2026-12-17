@@ -296,8 +296,12 @@ test('stages: the 9-step workflow; NETA is a checkbox on the job, not a stage', 
   // turning NETA off clears "complete"; "complete" without NETA is ignored
   const off = await json(await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { neta: 0 } })); assert.equal(off.neta_done, 0);
   const nd = await json(await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta_done: 1 } })); assert.equal(nd.neta_done, 0);
-  // NETA wanted later: a job already at Ready to Ship stays put (only moves are gated)
-  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta: 1 } })).status, 200);
+  // the gate also holds against edits that would leave a NETA job un-completed at Ready to Ship
+  const late = await json(await mk({ stage: 'Ready to Ship' }));
+  assert.equal((await call(`/api/orders/${late.id}`, { method: 'PATCH', body: { neta: 1 } })).status, 400, 'adding NETA to a job already at Ready to Ship needs it moved back first');
+  assert.equal((await call(`/api/orders/${late.id}`, { method: 'PATCH', body: { neta: 1, neta_done: 1 } })).status, 200);
+  assert.equal((await call(`/api/orders/${late.id}`, { method: 'PATCH', body: { neta_done: 0 } })).status, 400, 'cannot un-complete NETA at Ready to Ship');
+  assert.equal((await call(`/api/orders/${late.id}`, { method: 'PATCH', body: { next_step: 'x' } })).status, 200, 'unrelated edits are fine');
   assert.equal((await call('/api/orders', { method: 'POST', body: { job: 'J', item: 'I', neta: 'maybe' } })).status, 400);
   assert.equal((await call('/api/orders', { method: 'POST', body: { job: 'J', item: 'I', due: '2030-01-01', neta: 1, stage: 'Ready to Ship' } })).status, 400, 'created straight into Ready to Ship still needs NETA');
   const board = await json(await call('/api/board', { pin: null }));

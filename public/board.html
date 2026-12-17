@@ -122,7 +122,7 @@ function card(o, known) {
     const over = o.actual_hours > o.budget_hours;
     c.append(el('div', 'row' + (over ? ' over' : ''), `${+o.actual_hours.toFixed(1)} / ${+o.budget_hours.toFixed(1)} h` + (over ? ' · OVER' : '')));
   }
-  if (o.mat_total > 0 && known.indexOf(o.stage) <= 3) {   // material still being collected: show how much has arrived
+  if (o.mat_total > 0 && known.indexOf(o.stage) >= 0 && known.indexOf(o.stage) <= 3) {   // material still being collected: show how much has arrived
     const all = o.mat_got >= o.mat_total;
     c.append(el('div', 'row mat' + (all ? ' got' : ''), `${all ? '✓' : '▢'} Material ${o.mat_got}/${o.mat_total}`));
   }
