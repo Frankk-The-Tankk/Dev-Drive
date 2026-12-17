@@ -399,6 +399,9 @@ test('catalog: shipped jobs leave the board and the active list, stay searchable
   assert.equal((await json(await call('/api/board', { pin: null }))).shipped7d >= 1, true);
   for (const term of ['zebra', 'ZZ99', 'fab-cat', 'Pat Q']) assert.ok((await json(await call('/api/catalog?q=' + encodeURIComponent(term)))).orders.some(x => x.id === o.id), term);
   assert.equal((await json(await call('/api/catalog?q=%25'))).orders.length, 0, '% is not a wildcard');
+  assert.ok((await json(await call('/api/catalog?job=zz9'))).orders.some(x => x.id === o.id), 'job # filter');
+  assert.equal((await json(await call('/api/catalog?job=NOPE'))).orders.length, 0);
+  assert.equal((await json(await call('/api/catalog?job=ZZ99&q=zebra'))).orders.length >= 1, true, 'job # and search combine');
   assert.equal((await json(await call('/api/catalog?q=nomatch-xyz'))).orders.length, 0);
   const row = (await json(await call('/api/catalog?q=ZZ99'))).orders[0]; assert.equal(row.mat_total, 1);
   assert.equal((await call('/api/catalog', { pin: null })).status, 401);

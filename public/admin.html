@@ -71,7 +71,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
   <p id="msg"></p><button id="go" style="width:100%">Sign in</button>
 </div>
 <div id="app" hidden>
-<header><img class="hlogo" src="/logo-mark.png" alt=""><h1>Update production</h1><input id="filter" type="search" placeholder="Search job, WO, crew, stage…" aria-label="Search">
+<header><img class="hlogo" src="/logo-mark.png" alt=""><h1>Update production</h1><input id="jobf" type="search" list="joblist" placeholder="Job #" aria-label="Filter by job number" style="flex:0 1 120px;min-width:100px"><datalist id="joblist"></datalist><input id="filter" type="search" placeholder="Search job, WO, PM, crew, stage…" aria-label="Search">
   <button id="new">+ New</button><button class="sec" id="more">Tools</button></header>
 <div id="net">Can't reach the server – retrying…</div>
 <div class="wrap">
@@ -185,7 +185,8 @@ const days = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return null; const
 const step = (o, dir) => STAGES[STAGES.indexOf(o.stage) + dir];
 function sorted(list) { return list.slice().sort((a, b) => b.priority - a.priority || (a.due || '9999').localeCompare(b.due || '9999') || b.id - a.id); }
 const hay = o => [o.job, o.wo, o.item, o.crew, o.pm, o.stage, o.next_step].join(' ').toLowerCase();
-function visible() { const f = $('filter').value.trim().toLowerCase(); return sorted(ORDERS.filter(o => hay(o).includes(f))); }
+function visible() { const f = $('filter').value.trim().toLowerCase(), j = $('jobf').value.trim().toLowerCase(); return sorted(ORDERS.filter(o => hay(o).includes(f) && (!j || o.job.toLowerCase().includes(j)))); }
+function fillJobs() { const have = [...new Set(ORDERS.map(o => o.job))].sort(); const dl = $('joblist'); if (dl.dataset.k !== have.join('|')) { dl.dataset.k = have.join('|'); dl.replaceChildren(...have.map(v => new Option(v))); } }
 function pills(o) {
   const out = [];
   if (o.priority) out.push(el('span', 'pill', 'RUSH'));
@@ -195,6 +196,7 @@ function pills(o) {
   return out;
 }
 function draw() {
+  fillJobs();
   if (VIEW === 'catalog') return drawCatalog();
   const list = visible();
   const rows = list.map(o => {
@@ -220,12 +222,12 @@ function draw() {
     const lb = el('button', 'sec', 'Label'); lb.onclick = () => printLabels([o]);
     b.append(back, adv, hold, ed, lb); c.append(b); return c;
   });
-  if (!rows.length) rows.push(el('p', 'sub', ORDERS.length ? 'No matching orders.' : 'No active work orders. Tap “+ New” to add one.'));
+  if (!rows.length) rows.push(el('p', 'sub', ORDERS.length ? 'No matching orders. Clear the Job # or search box.' : 'No active work orders. Tap “+ New” to add one.'));
   $('list').replaceChildren(...rows);
 }
 async function loadCatalog() {
   const my = loadCatalog.seq = (loadCatalog.seq || 0) + 1;
-  try { const res = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()))).orders; if (my !== loadCatalog.seq) return; CAT = res; if (VIEW === 'catalog') drawCatalog(); $('net').style.display = 'none'; }
+  try { const res = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()) + '&job=' + encodeURIComponent($('jobf').value.trim()))).orders; if (my !== loadCatalog.seq) return; CAT = res; if (VIEW === 'catalog') drawCatalog(); $('net').style.display = 'none'; }
   catch (e) { if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); else if (e.net) $('net').style.display = 'block'; else toast(e.message, true); }
 }
 function drawCatalog() {
@@ -242,7 +244,7 @@ function drawCatalog() {
     };
     b.append(ed, re); c.append(b); return c;
   });
-  if (!rows.length) rows.push(el('p', 'sub', $('filter').value.trim() ? 'Nothing in the catalog matches.' : 'Nothing has been shipped to site yet. Shipped jobs appear here.'));
+  if (!rows.length) rows.push(el('p', 'sub', ($('filter').value.trim() || $('jobf').value.trim()) ? 'Nothing in the catalog matches.' : 'Nothing has been shipped to site yet. Shipped jobs appear here.'));
   $('list').replaceChildren(...rows);
 }
 function setView(v) {
@@ -312,7 +314,7 @@ $('delete').onclick = async () => {
 };
 $('cancel').onclick = () => $('form').classList.remove('show');
 $('new').onclick = () => openForm(null);
-let ft; $('filter').oninput = () => { if (VIEW === 'catalog') { clearTimeout(ft); ft = setTimeout(loadCatalog, 250); } else draw(); };
+let ft; $('filter').oninput = $('jobf').oninput = () => { if (VIEW === 'catalog') { clearTimeout(ft); ft = setTimeout(loadCatalog, 250); } else draw(); };
 $('more').onclick = () => { const m = $('menu'); m.style.display = m.style.display ? '' : 'none'; if (!m.style.display) m.open = true; };
 $('out').onclick = () => signOut('');
 $('csv').onclick = async () => {

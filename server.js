@@ -218,11 +218,12 @@ const q = {
   board: () => db.prepare(`SELECT ${BOARD_COLS}, ${MAT_COLS} FROM orders WHERE shipped_at IS NULL
       ORDER BY priority DESC, CASE WHEN due='' THEN 1 ELSE 0 END, due, id`).all(),
   shippedRecent: () => db.prepare('SELECT COUNT(*) n FROM orders WHERE shipped_at > ?').get(new Date(Date.now() - 7 * 864e5).toISOString()).n,
-  catalog: (term, limit) => {
+  catalog: (term, limit, jobTerm) => {
     const like = '%' + String(term || '').replace(/[\\%_]/g, c => '\\' + c) + '%';
+    const jlike = '%' + String(jobTerm || '').replace(/[\\%_]/g, c => '\\' + c) + '%';
     return db.prepare(`SELECT orders.*, ${MAT_COLS}, (SELECT COUNT(*) FROM files f WHERE f.order_id=orders.id) AS file_count FROM orders WHERE shipped_at IS NOT NULL
-      AND (job LIKE ?1 ESCAPE '\\' OR wo LIKE ?1 ESCAPE '\\' OR item LIKE ?1 ESCAPE '\\' OR jobsite LIKE ?1 ESCAPE '\\' OR pm LIKE ?1 ESCAPE '\\' OR crew LIKE ?1 ESCAPE '\\')
-      ORDER BY shipped_at DESC LIMIT ?2`).all(like, limit);
+      AND job LIKE ?3 ESCAPE '\\' AND (job LIKE ?1 ESCAPE '\\' OR wo LIKE ?1 ESCAPE '\\' OR item LIKE ?1 ESCAPE '\\' OR jobsite LIKE ?1 ESCAPE '\\' OR pm LIKE ?1 ESCAPE '\\' OR crew LIKE ?1 ESCAPE '\\')
+      ORDER BY shipped_at DESC LIMIT ?2`).all(like, limit, jlike);
   },
 };
 
@@ -605,7 +606,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.active(), boardKey: BOARD_KEY, extract: !!ANTHROPIC_KEY });
       if (p === '/api/catalog' && req.method === 'GET') {
         const lim = Math.min(Math.max(parseInt(url.searchParams.get('limit'), 10) || 100, 1), 500);
-        return send(res, 200, { orders: q.catalog(url.searchParams.get('q') || '', lim) });
+        return send(res, 200, { orders: q.catalog(url.searchParams.get('q') || '', lim, url.searchParams.get('job') || '') });
       }
       let mm;
       if ((mm = p.match(/^\/api\/orders\/(\d+)\/materials$/))) {
