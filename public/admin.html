@@ -82,7 +82,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <li>Find the job (search by job number, work order, PM or crew).</li>
     <li>When a job finishes its current stage, tap <b>Advance ▶</b>. The TV updates within a second or two. A job needs a delivery date before it can leave <b>Request</b>.</li>
     <li>Open <b>Edit</b> to upload the build sheet, build the <b>material checklist</b> and tick material off as it arrives.</li>
-    <li>Tick <b>Requires NETA testing</b> on jobs that need it (it shows as a NETA tag on the TV). Tick <b>NETA testing complete</b> when it passes: a NETA job cannot move to Ready to Ship until then.</li>
+    <li>Tick <b>Requires NETA testing</b> on jobs that need it (a NETA tag shows on the TV). Those jobs get a <b>NETA Testing</b> step between QA/QC and Ready to Ship, and the NETA Testing column appears on the TV while any job needs it. Jobs without the box skip the step.</li>
     <li>Jobs shipped to site leave the board and move to the <b>Catalog</b> tab.</li>
     <li>Use <b>Edit</b> to change quantity complete, hours, crew, due date and the <b>Next step</b> text that shows on the TV.</li>
     <li>Waiting on material? Tap <b>Put on hold</b> and write why in <b>Next step</b>.</li>
@@ -139,12 +139,12 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <script>
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, EXTRACT = false, VIEW = 'active', CAT = [], FILES = [];
+let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], FILES = [];
 
 const FIELDS = [
   ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }], ['pm', 'Project manager', 'text', { maxlength: 60 }],
   ['item', 'Assembly *', 'text', { required: 1, maxlength: 120 }], ['qty', 'Qty ordered *', 'number', { required: 1, min: 1, step: 1 }],
-  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'], ['neta', 'Requires NETA testing', 'chk'], ['neta_done', 'NETA testing complete', 'chk'],
+  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'], ['neta', 'Requires NETA testing', 'chk'],
   ['due', 'Required delivery (needed to leave Request)', 'date'], ['crew', 'Assigned crew', 'text', { maxlength: 60 }],
   ['budget_hours', 'Budget hours', 'number', { min: 0, step: 'any' }], ['actual_hours', 'Actual hours', 'number', { min: 0, step: 'any' }],
   ['priority', 'Priority', 'sel01', { 0: 'Normal', 1: 'RUSH' }], ['hold', 'On hold / awaiting material', 'sel01', { 0: 'No', 1: 'Yes' }],
@@ -166,7 +166,7 @@ function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidd
 
 async function load() {
   try {
-    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; EXTRACT = !!j.extract; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw();
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw();
     const p = new URLSearchParams(location.search);
     if (!ONCE && (p.get('wo') || p.get('id'))) {
       ONCE = true; const wo = p.get('wo'), id = p.get('id');
@@ -182,7 +182,7 @@ async function load() {
 }
 const days = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return null; const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(d + 'T00:00:00') - t) / 864e5); };
 
-const step = (o, dir) => STAGES[STAGES.indexOf(o.stage) + dir];
+const step = (o, dir) => { let j = STAGES.indexOf(o.stage) + dir; while (j >= 0 && j < STAGES.length && STAGES[j] === NETA && !o.neta) j += dir; return STAGES[j]; };   // jobs without NETA skip that stage
 function sorted(list) { return list.slice().sort((a, b) => b.priority - a.priority || (a.due || '9999').localeCompare(b.due || '9999') || b.id - a.id); }
 const hay = o => [o.job, o.wo, o.item, o.crew, o.pm, o.stage, o.next_step].join(' ').toLowerCase();
 function visible() { const f = $('filter').value.trim().toLowerCase(), j = $('jobf').value.trim().toLowerCase(); return sorted(ORDERS.filter(o => hay(o).includes(f) && (!j || o.job.toLowerCase().includes(j)))); }
@@ -190,7 +190,7 @@ function fillJobs() { const have = [...new Set(ORDERS.map(o => o.job))].sort(); 
 function pills(o) {
   const out = [];
   if (o.priority) out.push(el('span', 'pill', 'RUSH'));
-  if (o.neta) out.push(el('span', 'pill neta', o.neta_done ? 'NETA ✓' : 'NETA needed'));
+  if (o.neta) out.push(el('span', 'pill neta', 'NETA'));
   if (o.mat_total > 0) out.push(el('span', 'pill mat' + (o.mat_got >= o.mat_total ? ' got' : ''), `Material ${o.mat_got}/${o.mat_total}`));
   if (o.file_count > 0) out.push(el('span', 'pill', '📎 ' + o.file_count));
   return out;
@@ -213,7 +213,6 @@ function draw() {
     const adv = el('button', '', next ? 'Advance ▶ ' + next : 'Advance'); adv.disabled = i < 0 || !next;
     adv.onclick = () => {
       if (i === 0 && !o.due) { toast('Set a delivery date first', true); openForm(o); setTimeout(() => $('f_due') && $('f_due').focus(), 400); return; }
-      if (o.neta && !o.neta_done && STAGES.indexOf(next) >= STAGES.length - 2) { toast('This job needs NETA testing. Tick “NETA testing complete” first.', true); openForm(o); setTimeout(() => $('f_neta_done') && $('f_neta_done').focus(), 400); return; }
       if (next === STAGES[STAGES.length - 1] && !confirm(`Mark ${o.wo || o.job} as shipped to site? It will leave the board and move to the Catalog.`)) return;
       patch(o.id, { stage: next }, adv);
     };
@@ -260,7 +259,11 @@ async function patch(id, body, btn) {
   catch (e) { toast(e.message, true); if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); await load(); }
 }
 
-function fillStages(sel, want) { sel.replaceChildren(...STAGES.map(n => new Option(n, n))); sel.value = want; }
+function fillStages(sel, neta, want) {
+  sel.replaceChildren(); STAGES.filter(n => n !== NETA || neta).forEach(n => sel.append(new Option(n, n)));
+  if (want === NETA && !neta) want = STAGES[STAGES.indexOf(NETA) + 1];
+  sel.value = want;
+}
 function openForm(o) {
   $('settingsform').classList.remove('show');
   EDIT = o || null; const g = $('form').querySelector('.grid'); g.replaceChildren(); $('err').textContent = '';
@@ -271,7 +274,7 @@ function openForm(o) {
     if (type === 'chk') {
       const l = el('label', 'chk'); i = el('input'); i.type = 'checkbox'; i.id = 'f_' + k; i.name = k; i.checked = !!(o && o[k]);
       l.append(i, document.createTextNode(' ' + label)); w.append(l); g.append(w);
-      if (k === 'neta') i.onchange = () => { $('f_neta_done').disabled = !i.checked; if (!i.checked) $('f_neta_done').checked = false; };
+      i.onchange = () => fillStages($('f_stage'), i.checked, $('f_stage').value);   // the NETA Testing step is only offered to jobs that need it
       continue;
     }
     const l = el('label', '', label); l.htmlFor = 'f_' + k;
@@ -282,7 +285,7 @@ function openForm(o) {
     if (type !== 'select') i.value = o ? (o[k] ?? '') : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : ''));
     w.append(l, i); g.append(w);
   }
-  fillStages($('f_stage'), o ? o.stage : STAGES[0]); $('f_neta_done').disabled = !$('f_neta').checked;
+  fillStages($('f_stage'), !!(o && o.neta), o ? o.stage : STAGES[0]);
   if (o && !STAGES.includes(o.stage)) { $('f_stage').append(new Option(o.stage, o.stage)); $('f_stage').value = o.stage; }
   $('d_hint').hidden = !!o; $('d_body').hidden = !o; $('m_review').replaceChildren();
   $('m_name').value = $('m_qty').value = $('m_bulk').value = ''; $('f_up').value = '';
@@ -294,7 +297,7 @@ $('form').onsubmit = async e => {
   e.preventDefault(); if (BUSY) return;
   const f = $('form'); $('err').textContent = '';
   if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); $('err').textContent = `Please fix “${bad.previousSibling.textContent.replace(' *', '')}”: ${bad.validationMessage}`; bad.focus(); return; }
-  const all = Object.fromEntries(new FormData(f)); all.neta = $('f_neta').checked ? '1' : '0'; all.neta_done = $('f_neta_done').checked ? '1' : '0';
+  const all = Object.fromEntries(new FormData(f)); all.neta = $('f_neta').checked ? '1' : '0';
   if (all.stage === STAGES[STAGES.length - 1]) all.hold = '0';   // shipped jobs cannot be on hold
   let body;
   if (EDIT) { body = {}; for (const k in all) if (!same(all[k], EDIT[k]) && !(all[k] === '' && typeof EDIT[k] === 'number')) body[k] = all[k]; }   // send only what changed, so we never overwrite a coworker's edit
@@ -417,6 +420,7 @@ async function openSettings() {
     const last = i === g.stages.length - 1, r = el('div', 'srow');
     const n = el('span', 'n', String(i + 1)), inp = el('input'); inp.type = 'text'; inp.maxLength = 30; inp.value = st; inp.id = 's_st' + i; inp.setAttribute('aria-label', 'Stage ' + (i + 1) + ' name');
     r.append(n, inp);
+    if (st === g.info.netaStage) r.append(el('span', 'sub', 'Optional: only jobs ticked “Requires NETA testing”'));
     if (!last) { const l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.id = 's_pr' + i; c.checked = g.production.includes(i); l.append(c, document.createTextNode(' In production')); r.append(l); }
     else r.append(el('span', 'sub', 'Final stage: jobs leave the board and go to the Catalog'));
     box.append(r);
