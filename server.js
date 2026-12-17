@@ -1,179 +1,365 @@
 'use strict';
+// Shop Board – prefab production tracker. Zero npm dependencies; Node >= 22.13.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
 
-const PORT = process.env.PORT || 3000;
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const ADMIN_PIN = process.env.ADMIN_PIN || '1234'; // CHANGE in production
-const BOARD_NAME = process.env.BOARD_NAME || 'Prefabrication';
-const BOARD_KEY = process.env.BOARD_KEY || '';     // optional: require ?key=... on the TV board
-// Production stages, in order. Override with STAGES="A,B,C"
-const STAGES = (process.env.STAGES || 'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped').split(',').map(s => s.trim());
-const DONE = STAGES[STAGES.length - 1];
+const log = (level, msg, extra) =>
+  console[level === 'error' ? 'error' : 'log'](`${new Date().toISOString()} ${level.toUpperCase()} ${msg}${extra ? ' ' + extra : ''}`);
 
-if (process.env.NODE_ENV === 'production' && ADMIN_PIN === '1234') {
-  console.error('Refusing to start: set a real ADMIN_PIN environment variable.');
+// ---- Runtime checks -------------------------------------------------------
+const [maj, min] = process.versions.node.split('.').map(Number);
+if (maj < 22 || (maj === 22 && min < 13)) {
+  log('error', `Node ${process.versions.node} is too old. Shop Board needs Node 22.13 or newer (built-in SQLite).`);
   process.exit(1);
 }
-fs.mkdirSync(DATA_DIR, { recursive: true });
-const db = new DatabaseSync(path.join(DATA_DIR, 'shop.db'));
-db.exec(`
-CREATE TABLE IF NOT EXISTS orders (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  job TEXT NOT NULL,          -- job number / project (e.g. ATL16)
-  wo TEXT DEFAULT '',         -- work order number (e.g. FAB-0024)
-  crew TEXT DEFAULT '',       -- assigned crew
-  budget_hours REAL DEFAULT 0,
-  actual_hours REAL DEFAULT 0,
-  hold INTEGER DEFAULT 0,     -- 1 = on hold / awaiting material
-  jobsite TEXT DEFAULT '',    -- delivery location
-  item TEXT NOT NULL,         -- what we're building (e.g. "Bathroom pods", "Pipe spools")
-  qty INTEGER DEFAULT 1,
-  qty_done INTEGER DEFAULT 0,
-  stage TEXT NOT NULL,
-  due TEXT DEFAULT '',        -- YYYY-MM-DD
-  priority INTEGER DEFAULT 0, -- 1 = rush
-  next_step TEXT DEFAULT '',
-  notes TEXT DEFAULT '',
-  updated_at TEXT NOT NULL,
-  shipped_at TEXT
-);`);
+const { DatabaseSync } = require('node:sqlite');
 
-const now = () => new Date().toISOString();
-const FIELDS = ['job', 'wo', 'crew', 'budget_hours', 'actual_hours', 'hold', 'jobsite', 'item', 'qty', 'qty_done', 'stage', 'due', 'priority', 'next_step', 'notes'];
+// ---- Configuration --------------------------------------------------------
+const PORT = Number(process.env.PORT) || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
+const BOARD_KEY = process.env.BOARD_KEY || '';
+const BOARD_NAME = process.env.BOARD_NAME || 'Prefabrication';
+const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // behind a reverse proxy: use X-Forwarded-For for client IPs
+const STAGES = (process.env.STAGES ||
+  'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped')
+  .split(',').map(s => s.trim()).filter(Boolean);
+const DONE = STAGES[STAGES.length - 1];
+const PROD = process.env.NODE_ENV === 'production';
+
+if (STAGES.length < 2) { log('error', 'STAGES needs at least two stages.'); process.exit(1); }
+if (PROD && (ADMIN_PIN === '1234' || ADMIN_PIN.length < 6)) {
+  log('error', 'Refusing to start: in production set ADMIN_PIN to something other than 1234, at least 6 characters.');
+  process.exit(1);
+}
+
+// ---- Database -------------------------------------------------------------
+let db;
+try {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
+  db = new DatabaseSync(path.join(DATA_DIR, 'shop.db'));
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
+} catch (e) {
+  log('error', `Cannot open database in DATA_DIR="${DATA_DIR}": ${e.message}. Check the folder exists, is writable by this user, and shop.db is not corrupt (restore from DATA_DIR/backups).`);
+  process.exit(1);
+}
+
+// Every column the app needs. Missing ones are added automatically so an older shop.db upgrades in place.
+const COLUMNS = [
+  ['job', "TEXT NOT NULL DEFAULT ''"],
+  ['wo', "TEXT NOT NULL DEFAULT ''"],
+  ['crew', "TEXT NOT NULL DEFAULT ''"],
+  ['budget_hours', 'REAL NOT NULL DEFAULT 0'],
+  ['actual_hours', 'REAL NOT NULL DEFAULT 0'],
+  ['hold', 'INTEGER NOT NULL DEFAULT 0'],
+  ['jobsite', "TEXT NOT NULL DEFAULT ''"],
+  ['item', "TEXT NOT NULL DEFAULT ''"],
+  ['qty', 'INTEGER NOT NULL DEFAULT 1'],
+  ['qty_done', 'INTEGER NOT NULL DEFAULT 0'],
+  ['stage', "TEXT NOT NULL DEFAULT ''"],
+  ['due', "TEXT NOT NULL DEFAULT ''"],
+  ['priority', 'INTEGER NOT NULL DEFAULT 0'],
+  ['next_step', "TEXT NOT NULL DEFAULT ''"],
+  ['notes', "TEXT NOT NULL DEFAULT ''"],
+  ['updated_at', "TEXT NOT NULL DEFAULT ''"],
+  ['shipped_at', 'TEXT'],
+];
+if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'").get()) {
+  db.exec(`CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, ${COLUMNS.map(([n, d]) => `${n} ${d}`).join(', ')})`);
+} else {
+  const have = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
+  for (const [name, ddl] of COLUMNS) {
+    if (!have.has(name)) { db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${ddl}`); log('info', `migrated: added column ${name}`); }
+  }
+}
+
+// ---- Validation -----------------------------------------------------------
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const bad = msg => new HttpError(400, msg);
+
+const TEXT = { job: 40, wo: 40, crew: 60, item: 120, jobsite: 120, next_step: 160, notes: 1000 };
+const LABEL = { job: 'Job number', wo: 'Work order', crew: 'Crew', item: 'Assembly', jobsite: 'Jobsite', next_step: 'Next step', notes: 'Notes',
+  qty: 'Quantity', qty_done: 'Quantity complete', budget_hours: 'Budget hours', actual_hours: 'Actual hours', due: 'Delivery date', stage: 'Stage' };
+
+function validDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === s;
+}
 
 function clean(body, partial) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Request body must be a JSON object');
   const o = {};
-  for (const f of FIELDS) {
-    if (body[f] === undefined) continue;
-    let v = body[f];
-    if (['qty', 'qty_done', 'priority', 'hold'].includes(f)) v = Math.max(0, parseInt(v, 10) || 0);
-    else if (['budget_hours', 'actual_hours'].includes(f)) v = Math.max(0, parseFloat(v) || 0);
-    else v = String(v).slice(0, 500);
+  for (const [f, max] of Object.entries(TEXT)) {
+    if (body[f] === undefined || body[f] === null) continue;
+    if (typeof body[f] !== 'string' && typeof body[f] !== 'number') throw bad(`${LABEL[f]} must be text`);
+    const v = String(body[f]).trim();
+    if (v.length > max) throw bad(`${LABEL[f]} is too long (max ${max} characters)`);
     o[f] = v;
   }
-  if (o.stage && !STAGES.includes(o.stage)) throw new Error('Unknown stage');
-  if (!partial && (!o.job || !o.item)) throw new Error('job and item are required');
-  if (!partial && !o.stage) o.stage = STAGES[0];
+  for (const [f, lo, hi, int] of [['qty', 1, 1e6, true], ['qty_done', 0, 1e6, true], ['budget_hours', 0, 1e5, false], ['actual_hours', 0, 1e5, false]]) {
+    if (body[f] === undefined || body[f] === null || body[f] === '') continue;
+    const n = Number(body[f]);
+    if (!Number.isFinite(n) || n < lo || n > hi) throw bad(`${LABEL[f]} must be a number from ${lo} to ${hi}`);
+    if (int && !Number.isInteger(n)) throw bad(`${LABEL[f]} must be a whole number`);
+    o[f] = n;
+  }
+  for (const f of ['priority', 'hold']) {
+    if (body[f] === undefined || body[f] === null || body[f] === '') continue;
+    o[f] = Number(body[f]) ? 1 : 0;
+  }
+  if (body.due !== undefined && body.due !== null) {
+    const due = String(body.due).trim();
+    if (due && !validDate(due)) throw bad('Delivery date must look like YYYY-MM-DD');
+    o.due = due;
+  }
+  if (body.stage !== undefined && body.stage !== null && body.stage !== '') {
+    if (!STAGES.includes(body.stage)) throw bad('Unknown stage');
+    o.stage = body.stage;
+  }
+  for (const f of ['job', 'item']) if (f in o && !o[f]) throw bad(`${LABEL[f]} is required`);
+  if (!partial) {
+    if (!o.job || !o.item) throw bad('Job number and assembly are required');
+    o.stage ??= STAGES[0];
+    o.qty ??= 1;
+  } else if (!Object.keys(o).length) throw bad('Nothing to update');
   return o;
 }
 
-// Nightly backup: consistent copy of the DB into DATA_DIR/backups, keeping the newest 14.
-function backup() {
-  try {
-    const dir = path.join(DATA_DIR, 'backups');
-    fs.mkdirSync(dir, { recursive: true });
-    const f = path.join(dir, `shop-${new Date().toISOString().slice(0, 10)}.db`);
-    if (!fs.existsSync(f)) db.exec(`VACUUM INTO '${f.replace(/'/g, "''")}'`);
-    fs.readdirSync(dir).filter(n => n.endsWith('.db')).sort().slice(0, -14).forEach(n => fs.unlinkSync(path.join(dir, n)));
-  } catch (e) { console.error('backup failed:', e.message); }
-}
-backup();
-setInterval(backup, 6 * 3600e3).unref();
-
-const clients = new Set();
-const broadcast = () => { for (const r of clients) r.write('data: changed\n\n'); };
-setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 25000).unref();
-
+// ---- Data access ----------------------------------------------------------
+const now = () => new Date().toISOString();
+const BOARD_COLS = 'id,job,wo,crew,item,qty,qty_done,stage,due,priority,hold,next_step,budget_hours,actual_hours'; // never notes/jobsite
 const q = {
   all: () => db.prepare('SELECT * FROM orders ORDER BY id DESC').all(),
   get: id => db.prepare('SELECT * FROM orders WHERE id=?').get(id),
-  board: () => db.prepare(`SELECT * FROM orders
-      WHERE shipped_at IS NULL OR shipped_at > ? 
+  board: () => db.prepare(`SELECT ${BOARD_COLS} FROM orders
+      WHERE shipped_at IS NULL OR shipped_at > ?
       ORDER BY priority DESC, CASE WHEN due='' THEN 1 ELSE 0 END, due, id`)
       .all(new Date(Date.now() - 24 * 3600e3).toISOString()),
 };
 
+// Shipping rules in one place: shipped orders are complete, not held, and carry a shipped_at stamp.
+function finalize(o, cur) {
+  const r = { ...(cur || {}), ...o };
+  if (r.stage === DONE) {
+    r.shipped_at = (cur && cur.shipped_at) || now();
+    r.qty_done = r.qty;
+    r.hold = 0;
+  } else {
+    r.shipped_at = null;
+    if (r.qty_done > r.qty) r.qty_done = r.qty;
+  }
+  r.updated_at = now();
+  return r;
+}
+
+const clients = new Map(); // res -> ip
+const broadcast = () => { for (const r of clients.keys()) { try { r.write('data: changed\n\n'); } catch { /* reaped on close */ } } };
+
+function save(row, id) {
+  const cols = COLUMNS.map(c => c[0]);
+  const vals = cols.map(c => row[c] ?? (c === 'shipped_at' ? null : undefined));
+  if (id) {
+    db.prepare(`UPDATE orders SET ${cols.map(c => c + '=?')} WHERE id=?`).run(...vals.map(v => v ?? ''), id);
+    // shipped_at must stay NULL (not '') when not shipped
+    if (!row.shipped_at) db.prepare('UPDATE orders SET shipped_at=NULL WHERE id=?').run(id);
+    return q.get(id);
+  }
+  const r = db.prepare(`INSERT INTO orders (${cols}) VALUES (${cols.map(() => '?')})`).run(...vals.map(v => v ?? ''));
+  const nid = Number(r.lastInsertRowid);
+  if (!row.shipped_at) db.prepare('UPDATE orders SET shipped_at=NULL WHERE id=?').run(nid);
+  return q.get(nid);
+}
 function insert(o) {
-  const cols = Object.keys(o).concat('updated_at');
-  const vals = Object.values(o).concat(now());
-  const r = db.prepare(`INSERT INTO orders (${cols}) VALUES (${cols.map(() => '?')})`).run(...vals);
+  const base = { job: '', wo: '', crew: '', budget_hours: 0, actual_hours: 0, hold: 0, jobsite: '', item: '', qty: 1, qty_done: 0, stage: STAGES[0], due: '', priority: 0, next_step: '', notes: '' };
+  const row = save(finalize({ ...base, ...o }, null));
   broadcast();
-  return q.get(Number(r.lastInsertRowid));
+  return row;
 }
 function update(id, o) {
   const cur = q.get(id);
   if (!cur) return null;
-  const sets = { ...o, updated_at: now() };
-  if (o.stage === DONE && !cur.shipped_at) { sets.shipped_at = now(); sets.qty_done = cur.qty; }
-  if (o.stage && o.stage !== DONE) sets.shipped_at = null;
-  const keys = Object.keys(sets);
-  db.prepare(`UPDATE orders SET ${keys.map(k => k + '=?')} WHERE id=?`).run(...keys.map(k => sets[k]), id);
+  const row = save(finalize(o, cur), id);
   broadcast();
-  return q.get(id);
+  return row;
+}
+function remove(id) {
+  const r = db.prepare('DELETE FROM orders WHERE id=?').run(id);
+  if (r.changes) broadcast();
+  return r.changes > 0;
 }
 
+// ---- Demo data (only with SEED=1 on an empty database) --------------------
 if (process.env.SEED === '1' && !db.prepare('SELECT 1 FROM orders').get()) {
   const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   [
     ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Fabrication', d(3), 1, 'Shop Crew 2', 80, 56, 0, 'Finish welds, then QC'],
     ['ATL18', 'FAB-0025', 'Conduit racks', 12, 0, 'Material Staging', d(6), 0, 'Shop Crew 1', 40, 0, 0, 'Allocate material'],
     ['ATL16', 'FAB-0026', 'Strut assemblies', 48, 10, 'Cutting & Prep', d(2), 0, 'Shop Crew 3', 60, 20, 0, 'Finish cutting'],
-    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Fabrication', d(-1), 0, 'Shop Crew 2', 50, 55, 0, 'OVERDUE: add crew'],
+    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Fabrication', d(-1), 0, 'Shop Crew 2', 50, 55, 0, 'Add crew, finish today'],
     ['ATL18', 'FAB-0028', 'Panel assemblies', 8, 8, 'QC', d(1), 0, 'QC', 10, 6, 0, 'Inspect and sign off'],
     ['ATL22', 'FAB-0029', 'Hanger assemblies', 40, 40, 'Packaging & Staging', d(0), 1, 'Shipping', 16, 12, 0, 'Load truck by 2pm'],
     ['ATL22', 'FAB-0030', 'Conduit bends', 36, 0, 'Procurement', d(8), 0, '', 30, 0, 1, 'Awaiting conduit delivery'],
   ].forEach(([job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step]) =>
-    insert({ job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step, notes: '' }));
+    insert({ job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step }));
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
-const eq = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-const send = (res, code, body, type = 'application/json') => {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
-};
-const readBody = req => new Promise((ok, bad) => {
-  let s = '';
-  req.on('data', c => { s += c; if (s.length > 1e5) { req.destroy(); bad(new Error('too large')); } });
-  req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { bad(new Error('bad json')); } });
-});
-
-http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
-  const p = url.pathname;
+// ---- Backups: hourly refresh of today's copy; newest 14 days kept ----------
+function localDate() { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; }
+function backup() {
   try {
-    if (p === '/healthz') return send(res, 200, 'ok', 'text/plain');
+    const dir = path.join(DATA_DIR, 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    const final = path.join(dir, `shop-${localDate()}.db`), tmp = final + '.tmp';
+    fs.rmSync(tmp, { force: true });
+    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    fs.renameSync(tmp, final); // atomic replace: a half-written backup never becomes "the backup"
+    fs.readdirSync(dir).filter(n => /^shop-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort().slice(0, -14)
+      .forEach(n => fs.unlinkSync(path.join(dir, n)));
+  } catch (e) { log('error', `backup failed: ${e.message}`); }
+}
+backup();
+setInterval(backup, 3600e3).unref();
 
-    if (p === '/api/stream') {
-      if (BOARD_KEY && !eq(url.searchParams.get('key') || '', BOARD_KEY)) return send(res, 401, { error: 'key required' });
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+// ---- HTTP helpers ---------------------------------------------------------
+const sha = s => crypto.createHash('sha256').update(String(s)).digest();
+const eq = (a, b) => crypto.timingSafeEqual(sha(a), sha(b)); // hashing first hides the secret's length
+const SEC_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+};
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+function send(res, code, body, type = 'application/json', extra = {}) {
+  const buf = Buffer.isBuffer(body) || typeof body === 'string' ? body : JSON.stringify(body);
+  res.writeHead(code, { ...SEC_HEADERS, 'Content-Type': type, ...(type.startsWith('text/html') ? { 'Content-Security-Policy': CSP } : {}), ...extra });
+  res.end(buf);
+}
+const clientIp = req => (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+
+function readBody(req) {
+  return new Promise((ok, fail) => {
+    const chunks = []; let n = 0, dead = false;
+    req.on('data', c => {
+      if (dead) return;
+      n += c.length;
+      if (n > 65536) { dead = true; req.resume(); fail(new HttpError(413, 'Request too large')); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (dead) return;
+      try { const s = Buffer.concat(chunks).toString('utf8'); ok(s ? JSON.parse(s) : {}); } catch { fail(bad('Invalid JSON')); }
+    });
+    req.on('error', () => fail(bad('Request interrupted')));
+  });
+}
+
+// Failed-PIN throttle: 5 misses per client IP, then locked for a minute.
+const fails = new Map();
+function pinGate(req) {
+  const ip = clientIp(req), f = fails.get(ip);
+  if (f && f.until > Date.now()) throw new HttpError(429, 'Too many wrong PINs. Wait a minute and try again.');
+  if (eq(String(req.headers['x-admin-pin'] || ''), ADMIN_PIN)) { fails.delete(ip); return; }
+  const n = (f && Date.now() - f.last < 600e3 ? f.n : 0) + 1;
+  fails.set(ip, { n, until: n >= 5 ? Date.now() + 60e3 : 0, last: Date.now() });
+  log('warn', `wrong PIN from ${ip} (attempt ${n})`);
+  throw new HttpError(401, 'Wrong PIN');
+}
+setInterval(() => { for (const [ip, f] of fails) if (Date.now() - f.last > 600e3) fails.delete(ip); }, 60e3).unref();
+
+const csvCell = v => {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
+  return `"${s.replace(/"/g, '""')}"`;
+};
+const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const MAX_SSE = 200, MAX_SSE_IP = 40;
+
+// ---- Server ---------------------------------------------------------------
+const server = http.createServer(async (req, res) => {
+  try {
+    let url;
+    try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, { error: 'Bad request' }); }
+    let p = url.pathname;
+    if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+    const keyOk = () => !BOARD_KEY || eq(url.searchParams.get('key') || '', BOARD_KEY);
+
+    if (p === '/healthz') {
+      try { db.prepare('SELECT 1').get(); return send(res, 200, 'ok', 'text/plain'); }
+      catch { return send(res, 503, 'database error', 'text/plain'); }
+    }
+
+    if (p === '/api/stream' && req.method === 'GET') {
+      if (!keyOk()) return send(res, 401, { error: 'Board key required' });
+      const ip = clientIp(req);
+      const mine = [...clients.values()].filter(x => x === ip).length;
+      if (clients.size >= MAX_SSE || mine >= MAX_SSE_IP) return send(res, 503, { error: 'Too many live connections' });
+      res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
       res.write('retry: 3000\n\n');
-      clients.add(res);
-      req.on('close', () => clients.delete(res));
+      clients.set(res, ip);
+      const drop = () => clients.delete(res);
+      res.on('close', drop); res.on('error', drop); req.on('close', drop);
       return;
     }
 
     if (p === '/api/board' && req.method === 'GET') {
-      if (BOARD_KEY && !eq(url.searchParams.get('key') || '', BOARD_KEY)) return send(res, 401, { error: 'key required' });
+      if (!keyOk()) return send(res, 401, { error: 'Board key required' });
       return send(res, 200, { name: BOARD_NAME, stages: STAGES, orders: q.board(), now: now() });
     }
 
     if (p.startsWith('/api/')) {
-      if (!eq(String(req.headers['x-admin-pin'] || ''), ADMIN_PIN)) return send(res, 401, { error: 'Wrong PIN' });
+      pinGate(req);
       if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.all() });
-      if (p === '/api/export.csv') {
-        const rows = q.all(), cols = Object.keys(rows[0] || { id: 0 });
-        const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-        return send(res, 200, [cols.join(','), ...rows.map(r => cols.map(c => cell(r[c])).join(','))].join('\n'), 'text/csv');
+      if (p === '/api/export.csv' && req.method === 'GET') {
+        const rows = q.all(), cols = COLUMNS.map(c => c[0]).concat('id');
+        const body = [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\r\n');
+        return send(res, 200, body, 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="shop-orders.csv"' });
       }
       if (p === '/api/orders' && req.method === 'POST') return send(res, 201, insert(clean(await readBody(req), false)));
       const m = p.match(/^\/api\/orders\/(\d+)$/);
       if (m && req.method === 'PATCH') {
         const r = update(+m[1], clean(await readBody(req), true));
-        return r ? send(res, 200, r) : send(res, 404, { error: 'not found' });
+        return r ? send(res, 200, r) : send(res, 404, { error: 'Order not found' });
       }
-      if (m && req.method === 'DELETE') { db.prepare('DELETE FROM orders WHERE id=?').run(+m[1]); broadcast(); return send(res, 200, { ok: true }); }
-      return send(res, 404, { error: 'not found' });
+      if (m && req.method === 'DELETE') return remove(+m[1]) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'Order not found' });
+      return send(res, 404, { error: 'Not found' });
     }
 
-    const file = { '/': 'board.html', '/admin': 'admin.html' }[p];
-    if (file) return send(res, 200, fs.readFileSync(path.join(__dirname, 'public', file)), MIME['.html']);
+    if (STATIC[p] && req.method === 'GET') {
+      const f = STATIC[p];
+      return send(res, 200, fs.readFileSync(path.join(__dirname, 'public', f)), MIME[path.extname(f)]);
+    }
     return send(res, 404, 'Not found', 'text/plain');
   } catch (e) {
-    send(res, 400, { error: e.message });
+    if (e instanceof HttpError) {
+      return send(res, e.status, { error: e.message }, 'application/json', e.status === 429 ? { 'Retry-After': '60' } : {});
+    }
+    log('error', `${req.method} ${req.url}: ${e.stack || e}`);
+    if (!res.headersSent) send(res, 500, { error: 'Server error' });
+    else res.end();
   }
-}).listen(PORT, () => console.log(`Shop board on :${PORT}  (TV: /  Admin: /admin)` + (ADMIN_PIN === '1234' ? '  WARNING: default ADMIN_PIN' : '')));
+});
+server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); });
+server.keepAliveTimeout = 65e3;
+server.listen(PORT, () => log('info', `Shop board on :${PORT} (TV: /  Update: /admin)${ADMIN_PIN === '1234' ? '  WARNING: default ADMIN_PIN' : ''}`));
+
+setInterval(() => { for (const r of clients.keys()) { try { r.write(': ping\n\n'); } catch { clients.delete(r); } } }, 25e3).unref();
+
+process.on('unhandledRejection', e => log('error', `unhandledRejection: ${e && e.stack || e}`));
+process.on('uncaughtException', e => log('error', `uncaughtException: ${e && e.stack || e}`));
+
+// ---- Graceful shutdown (Docker sends SIGTERM) -----------------------------
+function shutdown(sig) {
+  log('info', `${sig} received, shutting down`);
+  const t = setTimeout(() => process.exit(0), 4000); t.unref();
+  for (const r of clients.keys()) { try { r.end(); } catch { /* ignore */ } }
+  server.close(() => { try { db.close(); } catch { /* ignore */ } process.exit(0); });
+  server.closeIdleConnections?.();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

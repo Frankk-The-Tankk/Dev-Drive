@@ -3,102 +3,215 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Production Board</title>
 <style>
-:root{--bg:#0e1116;--panel:#171c24;--line:#262d38;--text:#f2f5f9;--mute:#8d99a8;
+:root{--bg:#0e1116;--panel:#171c24;--line:#262d38;--text:#f2f5f9;--mute:#9aa6b5;
  --accent:#f5b800; /* brand color: change here */
- --ok:#2ecc71;--warn:#f5a623;--bad:#ff4d4f;--hold:#9b7bff;}
+ --ok:#2ecc71;--prod:#3b9cff;--warn:#f5a623;--bad:#ff4d4f;--hold:#a58bff;}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
-body{display:flex;flex-direction:column;padding:1.2vw;gap:1vw}
-header{display:flex;align-items:center;gap:2vw}
-h1{margin:0;font-size:2.2vw;white-space:nowrap;letter-spacing:.05em;text-transform:uppercase}
-h1 small{display:block;font-size:.9vw;white-space:nowrap;color:var(--mute);letter-spacing:.15em}
-.live{font-size:1vw;padding:.3vw .8vw;border-radius:99px;background:#1d3a2a;color:var(--ok)}
+body{display:flex;flex-direction:column;padding:1.2vw;gap:.9vw}
+header{display:flex;align-items:center;gap:1.6vw;min-width:0}
+.title{min-width:0;flex:1 1 auto}
+h1{margin:0;font-size:2.2vw;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+h1+small{display:block;font-size:.95vw;color:var(--mute);letter-spacing:.15em;text-transform:uppercase;white-space:nowrap}
+.live{flex:none;font-size:1.1vw;padding:.3vw .9vw;border-radius:99px;background:#1d3a2a;color:var(--ok)}
 .live.off{background:#3a1d1d;color:var(--bad)}
 .live::before{content:"● "}
-.stats{display:flex;gap:1vw;margin-left:auto}
-.stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.5vw 1.4vw;text-align:center;min-width:9vw}
-.stat b{display:block;font-size:3vw;line-height:1.1}
-.stat span{font-size:.9vw;color:var(--mute);text-transform:uppercase;letter-spacing:.08em}
-.stat.bad b{color:var(--bad)}.stat.hold b{color:var(--hold)}.stat.ok b{color:var(--ok)}
-#clock{font-size:1.6vw;color:var(--mute);text-align:right;min-width:9vw}
-main{flex:1;display:grid;gap:.7vw;min-height:0}
+.stats{flex:none;display:flex;gap:.8vw}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.4vw 1.1vw;text-align:center;min-width:8vw}
+.stat b{display:block;font-size:2.8vw;line-height:1.1}
+.stat span{font-size:.95vw;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.stat.bad b{color:var(--bad)}.stat.hold b{color:var(--hold)}.stat.ok b{color:var(--ok)}.stat.prod b{color:var(--prod)}
+#clock{flex:none;font-size:1.5vw;color:var(--mute);text-align:right;min-width:8vw}
+#banner{display:none;background:var(--bad);color:#fff;font-weight:800;font-size:1.6vw;text-align:center;padding:.5vw;border-radius:.6vw}
+main{flex:1;display:grid;gap:.6vw;min-height:0}
 .col{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;display:flex;flex-direction:column;min-width:0;min-height:0}
-.col h2{margin:0;padding:.7vw .8vw;font-size:1.05vw;gap:.4vw;min-height:3.4vw;align-items:flex-start;text-transform:uppercase;letter-spacing:.05em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between}
-.col h2 em{font-style:normal;color:var(--mute)}
-.cards{padding:.5vw;display:flex;flex-direction:column;gap:.5vw;overflow:hidden;flex:1}
-.card{background:#1f2631;border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.7vw .8vw}
-.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.7}
-.card .top{display:flex;justify-content:space-between;gap:.4vw;font-size:1.7vw;font-weight:800;align-items:baseline}
-.card .wo{display:block;font-size:1vw;color:var(--mute);font-weight:600;white-space:nowrap}
-.card .top .rush{flex-shrink:0;color:var(--bad);font-size:.85vw;border:1px solid var(--bad);border-radius:.3vw;padding:0 .3vw;align-self:center}
-.card .item{font-size:1.3vw;margin:.2vw 0;line-height:1.15}
-.card .meta{font-size:1vw;color:#b4bfcd;display:flex;justify-content:space-between;gap:.5vw;flex-wrap:wrap}
-.card .qty{font-size:1.2vw;font-weight:700;color:var(--text)}
-.bar{height:.6vw;background:#10141a;border-radius:9px;margin:.3vw 0;overflow:hidden}
+.col h2{margin:0;padding:.6vw .7vw;font-size:1.05vw;text-transform:uppercase;letter-spacing:.04em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between;gap:.4vw;min-height:3.3vw;align-items:flex-start}
+.col h2 em{font-style:normal;color:var(--mute);font-weight:800;font-size:1.3vw}
+.cards{padding:.45vw;display:flex;flex-direction:column;gap:.45vw;overflow:hidden;flex:1;min-height:0;position:relative}
+.card{background:#1f2631;border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
+.card.prod{border-color:var(--prod)}.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.75}
+.top{font-size:1.7vw;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.sub{display:flex;gap:.4vw;align-items:center;flex-wrap:wrap;min-height:1.3vw}
+.tag{flex:none;font-size:.9vw;border:1px solid;border-radius:.3vw;padding:0 .3vw;font-weight:800;white-space:nowrap;align-self:center}
+.tag.rush{color:var(--bad)}.tag.late{color:#fff;background:var(--bad);border-color:var(--bad)}
+.wo{font-size:1vw;color:var(--mute);font-weight:600;white-space:nowrap;margin-right:auto}
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.item{font-size:1.25vw;margin:.15vw 0;line-height:1.15;-webkit-line-clamp:2}
+.bar{height:.6vw;background:#10141a;border-radius:9px;margin:.25vw 0;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent)}
-.card .next{font-size:1vw;color:#e3e9f1;margin-top:.2vw;line-height:1.2}
-.more{color:var(--mute);text-align:center;font-size:.9vw}
-.legend{display:flex;gap:1.5vw;font-size:.85vw;color:var(--mute)}
-.legend span::before{content:"";display:inline-block;width:.8vw;height:.8vw;border-radius:2px;margin-right:.4vw;background:var(--c);vertical-align:middle}
+.row{display:flex;justify-content:space-between;gap:.5vw;font-size:1.1vw;color:#c4cedb;line-height:1.25;overflow-wrap:anywhere}
+.row .q,.row.q{font-size:1.2vw;font-weight:800;color:var(--text)}
+.row.over{color:var(--bad);font-weight:800}
+.next{font-size:1.1vw;color:#e8edf4;margin-top:.15vw;line-height:1.2;-webkit-line-clamp:2}
+.pager{flex:none;color:var(--mute);text-align:center;font-size:1vw;padding:.15vw 0;font-weight:700}
+.empty{color:var(--mute);text-align:center;font-size:1vw;padding-top:1vw;opacity:.6}
+.legend{display:flex;gap:1.6vw;font-size:1.05vw;color:var(--mute);flex-wrap:wrap}
+.legend span::before{content:"";display:inline-block;width:.9vw;height:.9vw;border-radius:2px;margin-right:.4vw;background:var(--c);vertical-align:middle}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(14,17,22,.96);font-size:2.4vw;text-align:center;padding:5vw;z-index:9}
 </style></head><body>
 <header>
-  <h1><span id="name">Production Board</span><small>Prefabrication • Production dashboard</small></h1>
+  <div class="title"><h1 id="name">Production Board</h1><small>Production dashboard</small></div>
   <div class="live off" id="live">Connecting</div>
   <div class="stats" id="stats"></div>
   <div id="clock"></div>
 </header>
+<div id="banner"></div>
 <main id="cols"></main>
 <div class="legend">
-  <span style="--c:var(--ok)">On schedule</span><span style="--c:var(--warn)">Approaching deadline</span>
-  <span style="--c:var(--bad)">Behind schedule</span><span style="--c:var(--hold)">On hold / awaiting material</span>
+  <span style="--c:var(--ok)">On schedule</span><span style="--c:var(--prod)">In production</span><span style="--c:var(--warn)">Due within 2 days</span>
+  <span style="--c:var(--bad)">Overdue</span><span style="--c:var(--hold)">On hold / awaiting material</span>
 </div>
+<div id="msg"></div>
 <script>
-const P=new URLSearchParams(location.search), KEY=P.get('key')||'';
-const MAX=+P.get('cards')||6;
-const qs=KEY?'?key='+encodeURIComponent(KEY):'';
-const $=id=>document.getElementById(id);
-const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
-function days(due){if(!due)return 99;const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(due+'T00:00:00')-t)/864e5)}
-function status(o,last){if(o.stage===last)return'done';if(o.hold)return'hold';const d=days(o.due);return d<0?'bad':d<=2?'warn':''}
-let last='';
-function render(data){
-  const {stages,orders}=data; last=stages[stages.length-1];
-  $('name').textContent=data.name||'Production Board';
-  document.title=(data.name||'Production')+' Board';
-  const active=orders.filter(o=>o.stage!==last);
-  const fab=active.filter(o=>o.stage==='Fabrication').length;
-  const ready=active.filter(o=>o.stage===stages[stages.length-2]).length;
-  const behind=active.filter(o=>!o.hold&&days(o.due)<0).length;
-  const hold=active.filter(o=>o.hold).length;
-  const S=[['Active',active.length,''],['In fabrication',fab,''],['Ready to ship',ready,'ok'],['Behind',behind,behind?'bad':''],['On hold',hold,hold?'hold':'']];
-  $('stats').replaceChildren(...S.map(([l,n,c])=>{const d=el('div','stat '+c);d.append(el('b','',n),el('span','',l));return d}));
-  const main=$('cols');main.style.gridTemplateColumns=`repeat(${stages.length},1fr)`;
-  main.replaceChildren(...stages.map(st=>{
-    const list=orders.filter(o=>o.stage===st);
-    const col=el('section','col');const h=el('h2','',st);h.append(el('em','',list.length));col.append(h);
-    const cards=el('div','cards');
-    list.slice(0,MAX).forEach(o=>{
-      const c=el('div','card '+status(o,last));
-      const top=el('div','top');const jt=el('span','',o.job);if(o.wo)jt.append(el('span','wo',o.wo.replace(/-/g,'\u2011')));top.append(jt);if(o.priority)top.append(el('span','rush','RUSH'));
-      c.append(top,el('div','item',o.item));
-      if(st!==last&&o.qty>0){const b=el('div','bar');const i=el('i');i.style.width=Math.min(100,100*o.qty_done/o.qty)+'%';b.append(i);c.append(b)}
-      const m=el('div','meta');m.append(el('span','qty',o.qty_done+' / '+o.qty),el('span','',o.due?'Due '+o.due.slice(5):''));c.append(m);if(o.crew)c.append(el('div','meta',o.crew));
-      if(o.hold)c.append(el('div','next','⏸ ON HOLD'+(o.next_step?' — '+o.next_step:'')));
-      else if(o.next_step&&st!==last)c.append(el('div','next','Next: '+o.next_step));
-      cards.append(c)});
-    if(list.length>MAX)cards.append(el('div','more','+'+(list.length-MAX)+' more'));
-    col.append(cards);return col}));
+const P = new URLSearchParams(location.search), KEY = P.get('key') || '';
+const qs = KEY ? '?key=' + encodeURIComponent(KEY) : '';
+const PRODUCTION = ['Cutting & Prep', 'Fabrication'];   // stages shown blue (in production) when on schedule
+const PAGE_MS = (+P.get('page') || 10) * 1000;          // seconds each page of a long column is shown
+const $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+
+function days(due) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due || '')) return null;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const d = new Date(due + 'T00:00:00');
+  return isNaN(d) ? null : Math.round((d - t) / 864e5);
 }
-async function load(){
-  try{const r=await fetch('/api/board'+qs,{cache:'no-store'});if(!r.ok)throw 0;render(await r.json());setLive(true)}catch{setLive(false)}
+function fmtDue(due) {
+  const d = new Date(due + 'T00:00:00');
+  const o = { weekday: 'short', month: 'numeric', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = '2-digit';
+  return d.toLocaleDateString([], o);
 }
-function setLive(on){const l=$('live');l.textContent=on?'Live':'Reconnecting';l.className='live'+(on?'':' off')}
-function connect(){
-  const es=new EventSource('/api/stream'+qs);
-  es.onmessage=load;es.onopen=load;es.onerror=()=>setLive(false);
+function status(o, last) {
+  if (o.stage === last) return 'done';
+  const d = days(o.due);
+  if (o.hold) return 'hold';
+  if (d !== null && d < 0) return 'bad';
+  if (d !== null && d <= 2) return 'warn';
+  return PRODUCTION.includes(o.stage) ? 'prod' : '';
 }
-setInterval(load,30000);          // safety net if the live stream drops
-setInterval(()=>{$('clock').textContent=new Date().toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})},1000);
-setInterval(()=>location.reload(),6*3600e3); // pick up new deployments
-load();connect();
+
+let DATA = null, lastOk = 0, tick = 0, pagers = [];
+
+function card(o, last) {
+  const st = status(o, last), d = days(o.due), shipped = o.stage === last;
+  const c = el('div', 'card ' + st);
+  c.append(el('div', 'top', o.job));
+  const sub = el('div', 'sub');
+  sub.append(el('span', 'wo', o.wo || ''));
+  if (!shipped && d !== null && d < 0) sub.append(el('span', 'tag late', 'OVERDUE ' + (-d) + 'd'));
+  if (o.priority) sub.append(el('span', 'tag rush', 'RUSH'));
+  c.append(sub);
+  c.append(el('div', 'item clamp', o.item));
+  if (!shipped && o.qty > 0) {
+    const pct = Math.min(100, Math.round(100 * o.qty_done / o.qty));
+    const b = el('div', 'bar'), i = el('i'); i.style.width = pct + '%'; b.append(i); c.append(b);
+    const r = el('div', 'row'); r.append(el('span', 'q', `${o.qty_done} / ${o.qty}`), el('span', 'q', pct + '%')); c.append(r);
+  } else if (shipped) {
+    c.append(el('div', 'row q', `${o.qty} shipped`));
+  }
+  if (!shipped && o.budget_hours > 0) {
+    const over = o.actual_hours > o.budget_hours;
+    c.append(el('div', 'row' + (over ? ' over' : ''), `${+o.actual_hours.toFixed(1)} / ${+o.budget_hours.toFixed(1)} h` + (over ? ' · OVER' : '')));
+  }
+  if (o.crew) c.append(el('div', 'row', o.crew));
+  if (d !== null && !shipped) c.append(el('div', 'row' + (d < 0 ? ' over' : ''), d === 0 ? 'Due TODAY' : 'Due ' + fmtDue(o.due)));
+  if (o.hold) c.append(el('div', 'next clamp', '⏸ ON HOLD' + (o.next_step ? ' — ' + o.next_step : '')));
+  else if (o.next_step && !shipped) c.append(el('div', 'next clamp', 'Next: ' + o.next_step));
+  return c;
+}
+
+function render() {
+  if (!DATA) return;
+  const { stages, orders } = DATA, last = stages[stages.length - 1];
+  $('name').textContent = DATA.name || 'Production Board';
+  document.title = (DATA.name || 'Production') + ' Board';
+  const active = orders.filter(o => o.stage !== last);
+  const prodN = active.filter(o => PRODUCTION.includes(o.stage)).length;
+  const ready = active.filter(o => o.stage === stages[stages.length - 2]).length;
+  const behind = active.filter(o => { const d = days(o.due); return d !== null && d < 0; }).length;  // held jobs count too
+  const hold = active.filter(o => o.hold).length;
+  const S = [['Active', active.length, ''], ['In production', prodN, 'prod'], ['Ready to ship', ready, 'ok'], ['Overdue', behind, behind ? 'bad' : ''], ['On hold', hold, hold ? 'hold' : '']];
+  $('stats').replaceChildren(...S.map(([l, n, c]) => { const d = el('div', 'stat ' + c); d.append(el('b', '', n), el('span', '', l)); return d; }));
+
+  const main = $('cols'); main.style.gridTemplateColumns = `repeat(${stages.length},minmax(0,1fr))`;
+  const cols = stages.map(st => {
+    const list = orders.filter(o => o.stage === st);
+    const col = el('section', 'col'), h = el('h2', '', st); h.append(el('em', '', list.length)); col.append(h);
+    const box = el('div', 'cards'); col.append(box);
+    return { st, list, col, box };
+  });
+  main.replaceChildren(...cols.map(c => c.col));   // attach first so we can measure
+  pagers = cols.map(({ list, box }) => {
+    if (!list.length) { box.append(el('div', 'empty', '—')); return null; }
+    const cards = list.map(o => card(o, last));
+    cards.forEach(c => box.append(c));
+    const pager = el('div', 'pager'); box.append(pager);
+    // Greedy-pack cards into pages that fit the column height; leave room for the pager line.
+    const gap = parseFloat(getComputedStyle(box).rowGap) || 0;
+    const reserve = (pager.offsetHeight || 22) + gap + 2;
+    const avail = box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) * 2 - reserve;
+    const pages = []; let cur = [], used = 0;
+    cards.forEach(c => {
+      const h = c.offsetHeight + gap;
+      if (cur.length && used + h > avail) { pages.push(cur); cur = []; used = 0; }
+      cur.push(c); used += h;
+    });
+    pages.push(cur);
+    return { pages, pager, total: list.length };
+  });
+  showPages();
+}
+
+function showPages() {
+  pagers.forEach(p => {
+    if (!p) return;
+    const idx = tick % p.pages.length;
+    p.pages.forEach((pg, i) => pg.forEach(c => c.style.display = i === idx ? '' : 'none'));
+    p.pager.style.display = p.pages.length > 1 ? '' : 'none';
+    p.pager.textContent = `page ${idx + 1}/${p.pages.length} · ${p.total} jobs`;
+  });
+}
+
+function setLive(on) { const l = $('live'); l.textContent = on ? 'Live' : 'Reconnecting'; l.className = 'live' + (on ? '' : ' off'); }
+function msg(t) { const m = $('msg'); m.style.display = t ? 'flex' : 'none'; m.textContent = t || ''; }
+
+async function load() {
+  try {
+    const r = await fetch('/api/board' + qs, { cache: 'no-store' });
+    if (r.status === 401) { msg('This board needs its access key.\nCheck the address on this TV includes ?key=…'); setLive(false); return; }
+    if (!r.ok) throw new Error(r.status);
+    DATA = await r.json(); lastOk = Date.now(); msg(''); setLive(true); render();
+  } catch { setLive(false); }
+}
+
+let es, backoff = 1000;
+function connect() {
+  try { es && es.close(); } catch {}
+  es = new EventSource('/api/stream' + qs);
+  es.onopen = () => { backoff = 1000; load(); };
+  es.onmessage = load;
+  es.onerror = () => {
+    setLive(false);
+    if (es.readyState === 2) { es.close(); setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); }  // server answered with an error: retry ourselves
+  };
+}
+
+function tickClock() {
+  $('clock').textContent = new Date().toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const stale = lastOk && Date.now() - lastOk > 90000;
+  const b = $('banner');
+  b.style.display = stale ? 'block' : 'none';
+  if (stale) b.textContent = '⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update ' + new Date(lastOk).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')';
+}
+function tryReload() {   // only reload if the server can actually serve the page, otherwise we'd strand the TV on an error page
+  fetch('/healthz', { cache: 'no-store' }).then(r => r.ok ? location.reload() : Promise.reject()).catch(() => setTimeout(tryReload, 300000));
+}
+
+setInterval(load, 30000);                         // safety net if the live stream drops
+setInterval(tickClock, 1000);
+setInterval(() => { tick++; showPages(); }, PAGE_MS);
+setInterval(tryReload, 6 * 3600e3);               // pick up new versions, recover from any leaks
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 250); });
+tickClock(); load(); connect();
 </script></body></html>

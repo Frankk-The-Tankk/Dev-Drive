@@ -3,95 +3,234 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shop Board – Update</title>
 <style>
-:root{--bg:#f3f5f8;--card:#fff;--line:#d9dee6;--text:#1b2330;--mute:#667385;--accent:#f5b800;--bad:#d93025}
+:root{--bg:#f3f5f8;--card:#fff;--line:#d9dee6;--text:#1b2330;--mute:#667385;--accent:#f5b800;--bad:#d93025;--ok:#1e8e3e}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:17px}
-header{background:#0e1116;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:5}
-header h1{font-size:18px;margin:0;flex:1}
+header{background:#0e1116;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;flex:1 1 auto;white-space:nowrap}
+header input{flex:1 1 160px;min-width:140px;max-width:300px}
 button,input,select,textarea{font:inherit}
-button{border:0;border-radius:8px;padding:10px 14px;background:var(--accent);color:#111;font-weight:600;cursor:pointer}
+button{border:0;border-radius:8px;padding:11px 14px;min-height:44px;background:var(--accent);color:#111;font-weight:600;cursor:pointer}
 button.sec{background:#e6eaf0}button.del{background:#fde8e6;color:var(--bad)}
-button:disabled{opacity:.5}
-.wrap{max-width:900px;margin:0 auto;padding:12px}
-.login{max-width:320px;margin:20vh auto;background:var(--card);padding:20px;border-radius:12px;text-align:center}
-input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+header button.sec{background:#2a3340;color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+.wrap{max-width:960px;margin:0 auto;padding:12px}
+.login{max-width:340px;margin:18vh auto;background:var(--card);padding:22px;border-radius:12px;text-align:center}
+input,select,textarea{width:100%;padding:10px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text)}
+input:invalid{border-color:var(--bad)}
 .order{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:10px;padding:12px;margin:10px 0}
-.order.hold{border-left-color:#7b5cff}.order.done{opacity:.6}
+.order.hold{border-left-color:#7b5cff}.order.late{border-left-color:var(--bad)}.order.done{opacity:.6;border-left-color:#999}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.row .grow{flex:1}.title{font-weight:700}.sub{color:var(--mute);font-size:14px}
-.pill{background:#eef1f6;border-radius:99px;padding:2px 10px;font-size:13px}
-form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;display:none}
+.row .grow{flex:1 1 200px;min-width:0}.title{font-weight:700;overflow-wrap:anywhere}.sub{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.pill{background:#eef1f6;border-radius:99px;padding:2px 10px;font-size:13px;white-space:nowrap}
+.pill.late{background:#fde8e6;color:var(--bad);font-weight:700}
+form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;display:none;scroll-margin-top:90px}
 form.show{display:block}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-label{font-size:13px;color:var(--mute);display:block}
-#msg{color:var(--bad);min-height:1.2em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+label{font-size:13px;color:var(--mute);display:block;margin-bottom:2px}
+label.chk{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--text);margin:8px 0}
+label.chk input{width:auto;min-height:0}
+#err,#msg{color:var(--bad);min-height:1.3em;margin:6px 0}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#1b2330;color:#fff;padding:12px 18px;border-radius:10px;z-index:20;display:none;max-width:90vw}
+#toast.err{background:var(--bad)}
+#net{display:none;background:#fff3cd;color:#664d03;padding:8px 14px;text-align:center;font-weight:600}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
+#labels{display:none}
+@media print{
+  body>*:not(#labels){display:none!important}
+  #labels{display:block}
+  @page{size:4in 3in;margin:0}
+  .label{width:4in;height:3in;padding:.2in;page-break-after:always;display:flex;gap:.15in;align-items:center;font-family:system-ui,sans-serif;color:#000;overflow:hidden}
+  .label svg{width:1.7in;height:1.7in;flex:none}
+  .label .t{min-width:0}.label .wo{font-size:26pt;font-weight:800;line-height:1}
+  .label .jb{font-size:18pt;font-weight:700;margin-top:4pt}.label .it{font-size:13pt;margin-top:4pt;overflow-wrap:anywhere}
+  .label .qt{font-size:13pt;margin-top:4pt}.label small{font-size:8pt;display:block;margin-top:6pt}
+}
 </style></head><body>
 <div id="login" class="login">
   <h2>Shop board</h2><p class="sub">Enter the shop PIN</p>
-  <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN">
+  <input id="pin" type="password" autocomplete="off" placeholder="PIN" aria-label="PIN">
   <p id="msg"></p><button id="go" style="width:100%">Sign in</button>
 </div>
 <div id="app" hidden>
-<header><h1>Update production</h1><input id="filter" placeholder="Search job / WO…" style="max-width:240px"><button id="new">+ New</button><button class="sec" id="out">Sign out</button></header>
+<header><h1>Update production</h1><input id="filter" type="search" placeholder="Search job, WO, crew, stage…" aria-label="Search">
+  <button id="new">+ New</button><button class="sec" id="more">⋯</button></header>
+<div id="net">Can't reach the server – retrying…</div>
 <div class="wrap">
-  <form id="form"><h3 id="ftitle">New work order</h3><div class="grid"></div>
-    <div class="row" style="margin-top:12px"><button type="submit">Save</button><button type="button" class="sec" id="cancel">Cancel</button></div></form>
-  <label class="row"><input type="checkbox" id="showdone" style="width:auto"> Show shipped</label>
+  <details id="menu" style="display:none"><summary>Tools</summary>
+    <div class="row" style="margin-top:8px"><button class="sec" id="labelall">Print labels (active jobs)</button><button class="sec" id="csv">Download CSV</button>
+    <a href="/" target="_blank"><button class="sec" type="button">Open TV view</button></a><button class="sec" id="out">Sign out</button></div></details>
+  <details><summary>How to use this page</summary><ol>
+    <li>Find the job (search by job number, work order or crew).</li>
+    <li>When a job finishes its current stage, tap <b>Advance ▶</b>. The TV updates within a second or two.</li>
+    <li>Use <b>Edit</b> to change quantity complete, hours, crew, due date and the <b>Next step</b> text that shows on the TV.</li>
+    <li>Waiting on material? Tap <b>Put on hold</b> and write why in <b>Next step</b>.</li>
+    <li><b>Label</b> prints a QR sticker. Scanning it with a tablet opens that job here.</li></ol></details>
+  <form id="form" novalidate><h3 id="ftitle">New work order</h3><div class="grid"></div>
+    <div id="err" role="alert"></div>
+    <div class="row"><button type="submit" id="save">Save</button><button type="button" class="sec" id="cancel">Cancel</button>
+      <button type="button" class="del" id="delete" style="margin-left:auto">Delete order</button></div></form>
+  <label class="chk"><input type="checkbox" id="showdone"> Show shipped orders</label>
   <div id="list"></div>
 </div></div>
+<div id="labels"></div>
+<div id="toast" role="status"></div>
+<script src="/qr.js"></script>
 <script>
-const $=id=>document.getElementById(id);
-const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
-let PIN=localStorage.getItem('pin')||'',STAGES=[],ORDERS=[],EDIT=null;
-const FIELDS=[['job','Job number','text'],['wo','Work order #','text'],['item','Assembly','text'],['qty','Qty ordered','number'],['qty_done','Qty complete','number'],
- ['stage','Stage','select'],['due','Required delivery','date'],['crew','Assigned crew','text'],['budget_hours','Budget hours','number'],['actual_hours','Actual hours','number'],
- ['priority','Priority','prio'],['hold','On hold / awaiting material','holdsel'],['next_step','Next step (shown on TV)','text'],['notes','Notes (not shown)','text']];
-async function api(path,method='GET',body){
-  const r=await fetch('/api/'+path,{method,headers:{'x-admin-pin':PIN,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j;
+const $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+let PIN = localStorage.getItem('pin') || '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false;
+
+const FIELDS = [
+  ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }],
+  ['item', 'Assembly *', 'text', { required: 1, maxlength: 120 }], ['qty', 'Qty ordered *', 'number', { required: 1, min: 1, step: 1 }],
+  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'],
+  ['due', 'Required delivery', 'date'], ['crew', 'Assigned crew', 'text', { maxlength: 60 }],
+  ['budget_hours', 'Budget hours', 'number', { min: 0, step: 'any' }], ['actual_hours', 'Actual hours', 'number', { min: 0, step: 'any' }],
+  ['priority', 'Priority', 'sel01', { 0: 'Normal', 1: 'RUSH' }], ['hold', 'On hold / awaiting material', 'sel01', { 0: 'No', 1: 'Yes' }],
+  ['next_step', 'Next step (shown on TV)', 'text', { maxlength: 160 }], ['notes', 'Notes (private, not shown on TV)', 'text', { maxlength: 1000 }],
+];
+
+function toast(t, isErr) { const x = $('toast'); x.textContent = t; x.className = isErr ? 'err' : ''; x.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => x.style.display = 'none', isErr ? 6000 : 2500); }
+
+async function api(path, method = 'GET', body, raw) {
+  let r;
+  try { r = await fetch('/api/' + path, { method, headers: { 'x-admin-pin': PIN, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); }
+  catch { const e = new Error('Cannot reach the server'); e.net = true; throw e; }
+  if (raw && r.ok) return r;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Error ' + r.status); e.status = r.status; throw e; }
+  return j;
 }
-async function load(){
-  const j=await api('orders');STAGES=j.stages;ORDERS=j.orders;draw();
-  const wo=new URLSearchParams(location.search).get('wo');
-  if(wo&&!load.done){load.done=1;$('filter').value=wo;draw();const o=ORDERS.find(x=>x.wo===wo);if(o)openForm(o)}
+function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidden = true; $('login').hidden = false; $('msg').textContent = note || ''; $('pin').value = ''; }
+
+async function load() {
+  try {
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; $('net').style.display = 'none'; draw();
+    const p = new URLSearchParams(location.search);
+    if (!ONCE && (p.get('wo') || p.get('id'))) {
+      ONCE = true; const wo = p.get('wo'), id = p.get('id');
+      const o = ORDERS.find(x => wo ? x.wo === wo : String(x.id) === id);
+      if (o) { $('filter').value = o.wo || o.job; draw(); openForm(o); } else toast(`Work order ${wo || '#' + id} was not found`, true);
+    }
+  } catch (e) {
+    if (e.status === 401) { signOut('The PIN was changed. Please sign in again.'); return; }
+    if (e.net) { $('net').style.display = 'block'; return; }
+    toast(e.message, true);
+  }
 }
-function draw(){
-  const f=$('filter').value.toLowerCase(),last=STAGES[STAGES.length-1];
-  const list=ORDERS.filter(o=>($('showdone').checked||o.stage!==last)&&(o.job+o.wo+o.item+o.crew).toLowerCase().includes(f));
-  $('list').replaceChildren(...list.map(o=>{
-    const i=STAGES.indexOf(o.stage);
-    const d=el('div','order'+(o.hold?' hold':'')+(o.stage===last?' done':''));
-    const r=el('div','row');const t=el('div','grow');
-    t.append(el('div','title',`${o.job}${o.wo?' · '+o.wo:''} — ${o.item}`),el('div','sub',`${o.qty_done}/${o.qty} · ${o.crew||'unassigned'} · ${o.due?'due '+o.due:'no date'}${o.next_step?' · Next: '+o.next_step:''}`));
-    r.append(t,el('span','pill',o.hold?'HOLD · '+o.stage:o.stage));d.append(r);
-    const b=el('div','row');b.style.marginTop='8px';
-    const back=el('button','sec','◀ Back');back.disabled=i<=0;back.onclick=()=>patch(o.id,{stage:STAGES[i-1]});
-    const adv=el('button','',i<STAGES.length-1?'Advance ▶ '+STAGES[i+1]:'Shipped');adv.disabled=i>=STAGES.length-1;adv.onclick=()=>patch(o.id,{stage:STAGES[i+1]});
-    const hold=el('button','sec',o.hold?'Release hold':'Put on hold');hold.onclick=()=>patch(o.id,{hold:o.hold?0:1});
-    const ed=el('button','sec','Edit');ed.onclick=()=>openForm(o);
-    b.append(back,adv,hold,ed);d.append(b);return d}));
+const days = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return null; const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(d + 'T00:00:00') - t) / 864e5); };
+
+function sorted(list, last) {
+  return list.slice().sort((a, b) => (a.stage === last) - (b.stage === last) || b.priority - a.priority ||
+    (a.due || '9999').localeCompare(b.due || '9999') || b.id - a.id);
 }
-async function patch(id,body){try{await api('orders/'+id,'PATCH',body);await load()}catch(e){alert(e.message)}}
-function openForm(o){
-  EDIT=o||null;const g=$('form').querySelector('.grid');g.replaceChildren();
-  $('ftitle').textContent=o?'Edit '+(o.wo||o.job):'New work order';
-  for(const [k,label,type] of FIELDS){
-    const w=el('div'),l=el('label','',label);let i;
-    if(type==='select'){i=el('select');STAGES.forEach(s=>i.append(new Option(s,s)))}
-    else if(type==='prio'||type==='holdsel'){i=el('select');i.append(new Option(type==='prio'?'Normal':'No',0),new Option(type==='prio'?'RUSH':'Yes',1))}
-    else{i=el('input');i.type=type;if(type==='number')i.step='any'}
-    i.name=k;i.value=o?(o[k]??''):(k==='stage'?STAGES[0]:(type==='number'?0:''));w.append(l,i);g.append(w)}
-  $('form').classList.add('show');$('form').scrollIntoView();
+function visible() {
+  const f = $('filter').value.trim().toLowerCase(), last = STAGES[STAGES.length - 1];
+  return sorted(ORDERS.filter(o => ($('showdone').checked || o.stage !== last || f) &&
+    [o.job, o.wo, o.item, o.crew, o.stage, o.next_step].join(' ').toLowerCase().includes(f)), last);
 }
-$('form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData($('form')));
-  try{EDIT?await api('orders/'+EDIT.id,'PATCH',body):await api('orders','POST',body);$('form').classList.remove('show');await load()}catch(x){alert(x.message)}};
-$('cancel').onclick=()=>$('form').classList.remove('show');
-$('new').onclick=()=>openForm(null);$('filter').oninput=draw;$('showdone').onchange=draw;
-$('out').onclick=()=>{localStorage.removeItem('pin');location.reload()};
-async function start(){
-  try{await load();$('login').hidden=true;$('app').hidden=false;localStorage.setItem('pin',PIN)}
-  catch(e){$('msg').textContent=e.message==='Wrong PIN'?'Wrong PIN':e.message;$('login').hidden=false;$('app').hidden=true}
+function draw() {
+  const last = STAGES[STAGES.length - 1], list = visible();
+  const rows = list.map(o => {
+    const i = STAGES.indexOf(o.stage), d = days(o.due), late = o.stage !== last && d !== null && d < 0;
+    const c = el('div', 'order' + (o.hold ? ' hold' : '') + (late ? ' late' : '') + (o.stage === last ? ' done' : ''));
+    const r = el('div', 'row'), t = el('div', 'grow');
+    t.append(el('div', 'title', `${o.job}${o.wo ? ' · ' + o.wo : ''} — ${o.item}`),
+      el('div', 'sub', `${o.qty_done}/${o.qty} · ${o.crew || 'unassigned'} · ${o.due ? 'due ' + o.due : 'no date'}${o.next_step ? ' · Next: ' + o.next_step : ''}`));
+    r.append(t); if (late) r.append(el('span', 'pill late', 'OVERDUE')); if (o.priority) r.append(el('span', 'pill', 'RUSH'));
+    r.append(el('span', 'pill', (o.hold ? 'HOLD · ' : '') + o.stage)); c.append(r);
+    const b = el('div', 'row'); b.style.marginTop = '8px';
+    const back = el('button', 'sec', '◀ Back'); back.disabled = i <= 0; back.onclick = () => patch(o.id, { stage: STAGES[i - 1] }, back);
+    const adv = el('button', '', i < STAGES.length - 1 ? 'Advance ▶ ' + STAGES[i + 1] : 'Shipped'); adv.disabled = i >= STAGES.length - 1 || BUSY; adv.onclick = () => patch(o.id, { stage: STAGES[i + 1] }, adv);
+    const hold = el('button', 'sec', o.hold ? 'Release hold' : 'Put on hold'); hold.disabled = o.stage === last; hold.onclick = () => patch(o.id, { hold: o.hold ? 0 : 1 }, hold);
+    const ed = el('button', 'sec', 'Edit'); ed.onclick = () => openForm(o);
+    const lb = el('button', 'sec', 'Label'); lb.onclick = () => printLabels([o]);
+    b.append(back, adv, hold, ed, lb); c.append(b); return c;
+  });
+  if (!rows.length) rows.push(el('p', 'sub', ORDERS.length ? 'No matching orders.' : 'No work orders yet. Tap “+ New” to add the first one.'));
+  $('list').replaceChildren(...rows);
 }
-$('go').onclick=()=>{PIN=$('pin').value;start()};$('pin').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
-if(PIN)start();
+
+async function patch(id, body, btn) {
+  if (btn) btn.disabled = true;
+  try { await api('orders/' + id, 'PATCH', body); await load(); }
+  catch (e) { toast(e.message, true); if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); await load(); }
+}
+
+function openForm(o) {
+  EDIT = o || null; const g = $('form').querySelector('.grid'); g.replaceChildren(); $('err').textContent = '';
+  $('ftitle').textContent = o ? 'Edit ' + (o.wo || o.job) : 'New work order';
+  $('delete').style.display = o ? '' : 'none';
+  for (const [k, label, type, opt] of FIELDS) {
+    const w = el('div'), l = el('label', '', label); l.htmlFor = 'f_' + k; let i;
+    if (type === 'select') { i = el('select'); STAGES.forEach(s => i.append(new Option(s, s))); }
+    else if (type === 'sel01') { i = el('select'); for (const v of [0, 1]) i.append(new Option(opt[v], v)); }
+    else { i = el('input'); i.type = type; if (type === 'number') i.inputMode = 'decimal'; for (const [a, b] of Object.entries(opt || {})) i.setAttribute(a, b); }
+    i.id = 'f_' + k; i.name = k;
+    i.value = o ? (o[k] ?? '') : (k === 'stage' ? STAGES[0] : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : '')));
+    w.append(l, i); g.append(w);
+  }
+  $('form').classList.add('show'); $('form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+const same = (a, b) => String(a ?? '') === String(b ?? '');
+$('form').onsubmit = async e => {
+  e.preventDefault(); if (BUSY) return;
+  const f = $('form'); $('err').textContent = '';
+  if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); $('err').textContent = `Please fix “${bad.previousSibling.textContent.replace(' *', '')}”: ${bad.validationMessage}`; bad.focus(); return; }
+  const all = Object.fromEntries(new FormData(f));
+  let body;
+  if (EDIT) { body = {}; for (const k in all) if (!same(all[k], EDIT[k]) && !(all[k] === '' && typeof EDIT[k] === 'number')) body[k] = all[k]; }   // send only what changed, so we never overwrite a coworker's edit
+  else { body = {}; for (const k in all) if (all[k] !== '') body[k] = all[k]; }
+  if (EDIT && !Object.keys(body).length) { f.classList.remove('show'); return; }
+  BUSY = true; $('save').disabled = true;
+  try { EDIT ? await api('orders/' + EDIT.id, 'PATCH', body) : await api('orders', 'POST', body); f.classList.remove('show'); toast('Saved'); await load(); }
+  catch (x) { $('err').textContent = x.message; }
+  finally { BUSY = false; $('save').disabled = false; }
+};
+$('delete').onclick = async () => {
+  if (!EDIT || !confirm(`Delete ${EDIT.wo || EDIT.job} (${EDIT.item}) permanently? This cannot be undone.\n\nTo just remove it from the board, use Advance to Shipped instead.`)) return;
+  try { await api('orders/' + EDIT.id, 'DELETE'); $('form').classList.remove('show'); toast('Deleted'); await load(); } catch (x) { $('err').textContent = x.message; }
+};
+$('cancel').onclick = () => $('form').classList.remove('show');
+$('new').onclick = () => openForm(null);
+$('filter').oninput = draw; $('showdone').onchange = draw;
+$('more').onclick = () => { const m = $('menu'); m.style.display = m.style.display ? '' : 'none'; if (!m.style.display) m.open = true; };
+$('out').onclick = () => signOut('');
+$('csv').onclick = async () => {
+  try { const r = await api('export.csv', 'GET', undefined, true); const u = URL.createObjectURL(await r.blob()); const a = el('a'); a.href = u; a.download = 'shop-orders.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+  catch (e) { toast(e.message, true); }
+};
+
+// ---- QR labels (4 x 3 in); scanning opens this page on that work order ----
+function printLabels(list) {
+  const root = $('labels'); root.replaceChildren();
+  if (!list.length) { toast('Nothing to print', true); return; }
+  for (const o of list) {
+    const url = `${location.origin}/admin?${o.wo ? 'wo=' + encodeURIComponent(o.wo) : 'id=' + o.id}`;
+    const d = el('div', 'label'), t = el('div', 't');
+    const svg = document.createElement('div'); svg.innerHTML = QR.svg(url, { size: 300, margin: 2, ecc: 'M' });
+    t.append(el('div', 'wo', o.wo || o.job), el('div', 'jb', o.wo ? o.job : ''), el('div', 'it', o.item), el('div', 'qt', 'Qty ' + o.qty + (o.due ? ' · Due ' + o.due : '')));
+    const s = el('small', '', 'Scan to update'); t.append(s);
+    d.append(svg.firstChild, t); root.append(d);
+  }
+  setTimeout(() => window.print(), 150);
+}
+$('labelall').onclick = () => printLabels(visible().filter(o => o.stage !== STAGES[STAGES.length - 1]));
+
+async function start() {
+  try { await api('orders'); } catch (e) {
+    if (e.net && PIN && localStorage.getItem('pin')) { $('login').hidden = true; $('app').hidden = false; $('net').style.display = 'block'; STAGES = STAGES.length ? STAGES : []; setTimeout(start, 4000); return; }
+    $('msg').textContent = e.status === 401 ? 'Wrong PIN' : e.message; $('login').hidden = false; $('app').hidden = true; return;
+  }
+  localStorage.setItem('pin', PIN); $('login').hidden = true; $('app').hidden = false; $('msg').textContent = '';
+  await load();
+  if (!start.poll) start.poll = setInterval(() => { if (!document.hidden && PIN && !$('app').hidden) load(); }, 8000);
+}
+$('go').onclick = () => { PIN = $('pin').value; start(); };
+$('pin').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && PIN && !$('app').hidden) load(); });
+if (PIN) start();
 </script></body></html>
