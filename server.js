@@ -394,7 +394,7 @@ const csvCell = v => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
   return `"${s.replace(/"/g, '""')}"`;
 };
-const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js', '/logo-mark.png': 'logo-mark.png', '/logo.png': 'logo.png' };
+const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js', '/i18n.js': 'i18n.js', '/logo-mark.png': 'logo-mark.png', '/logo.png': 'logo.png' };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 const MAX_SSE = 200, MAX_SSE_IP = 40;
 

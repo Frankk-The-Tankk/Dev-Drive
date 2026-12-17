@@ -23,6 +23,8 @@ h1+small{display:block;font-size:.95vw;color:var(--mute);letter-spacing:.15em;te
 .stat b{display:block;font-size:2.8vw;line-height:1.1}
 .stat span{font-size:.9vw;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
 .stat.bad b{color:var(--bad)}.stat.hold b{color:var(--hold)}.stat.ok b{color:var(--ok)}.stat.prod b{color:var(--prod)}
+#lang{flex:none;font:inherit;font-size:.9vw;padding:.25vw .7vw;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--mute);cursor:pointer;opacity:.7}
+#lang:hover,#lang:focus{opacity:1}
 #clock{flex:none;font-size:1.3vw;color:var(--mute);text-align:right;min-width:7vw}
 #banner{display:none;background:var(--bad);color:#fff;font-weight:800;font-size:1.6vw;text-align:center;padding:.5vw;border-radius:.6vw}
 main{flex:1;display:grid;gap:.6vw;min-height:0}
@@ -58,6 +60,7 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
   <img class="logo" src="/logo-mark.png" alt="">
   <div class="title"><h1 id="name">Production Board</h1><small>Production dashboard</small></div>
   <div class="live off" id="live">Connecting</div>
+  <button id="lang" type="button"></button>
   <div class="stats" id="stats"></div>
   <div id="clock"></div>
 </header>
@@ -68,6 +71,7 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
   <span style="--c:var(--bad)">Overdue</span><span style="--c:var(--hold)">On hold / awaiting material</span><span id="shipped7" style="margin-left:auto"></span>
 </div>
 <div id="msg"></div>
+<script src="/i18n.js"></script>
 <script>
 const P = new URLSearchParams(location.search), KEY = P.get('key') || '';
 const qs = KEY ? '?key=' + encodeURIComponent(KEY) : '';
@@ -88,7 +92,7 @@ function fmtDue(due) {
   const d = new Date(due + 'T00:00:00');
   const o = { weekday: 'short', month: 'numeric', day: 'numeric' };
   if (d.getFullYear() !== new Date().getFullYear()) o.year = '2-digit';
-  return d.toLocaleDateString([], o);
+  return d.toLocaleDateString(I.loc, o);
 }
 function status(o) {
   const d = days(o.due);
@@ -106,8 +110,8 @@ function card(o, known) {
   c.append(el('div', 'top', o.job));
   const sub = el('div', 'sub');
   sub.append(el('span', 'wo', o.wo || ''));
-  if (!shipped && d !== null && d < 0) sub.append(el('span', 'tag late', 'OVERDUE ' + (-d) + 'd'));
-  if (o.priority) sub.append(el('span', 'tag rush', 'RUSH'));
+  if (!shipped && d !== null && d < 0) sub.append(el('span', 'tag late', t('OVERDUE {n}d', { n: -d })));
+  if (o.priority) sub.append(el('span', 'tag rush', t('RUSH')));
   if (o.neta) sub.append(o.neta_done ? el('span', 'tag neta ok', 'NETA ✓') : el('span', 'tag neta', 'NETA'));
   c.append(sub);
   c.append(el('div', 'item clamp', o.item));
@@ -116,49 +120,49 @@ function card(o, known) {
     const b = el('div', 'bar'), i = el('i'); i.style.width = pct + '%'; b.append(i); c.append(b);
     const r = el('div', 'row'); r.append(el('span', 'q', `${o.qty_done} / ${o.qty}`), el('span', 'q', pct + '%')); c.append(r);
   } else if (shipped) {
-    c.append(el('div', 'row q', `${o.qty} shipped`));
+    c.append(el('div', 'row q', `${o.qty}`));
   }
   if (!shipped && o.budget_hours > 0) {
     const over = o.actual_hours > o.budget_hours;
-    c.append(el('div', 'row' + (over ? ' over' : ''), `${+o.actual_hours.toFixed(1)} / ${+o.budget_hours.toFixed(1)} h` + (over ? ' · OVER' : '')));
+    c.append(el('div', 'row' + (over ? ' over' : ''), t('{a} / {b} h', { a: +o.actual_hours.toFixed(1), b: +o.budget_hours.toFixed(1) }) + (over ? t(' · OVER') : '')));
   }
   if (o.mat_total > 0 && known.indexOf(o.stage) >= 0 && known.indexOf(o.stage) <= 3) {   // material still being collected: show how much has arrived
     const all = o.mat_got >= o.mat_total;
-    c.append(el('div', 'row mat' + (all ? ' got' : ''), `${all ? '✓' : '▢'} Material ${o.mat_got}/${o.mat_total}`));
+    c.append(el('div', 'row mat' + (all ? ' got' : ''), t(all ? '✓ Material {a}/{b}' : '▢ Material {a}/{b}', { a: o.mat_got, b: o.mat_total })));
   }
   if (o.crew) c.append(el('div', 'row', o.crew));
-  if (d !== null && !shipped) c.append(el('div', 'row' + (d < 0 ? ' over' : ''), d === 0 ? 'Due TODAY' : 'Due ' + fmtDue(o.due)));
-  if (o.hold) c.append(el('div', 'next clamp', '⏸ ON HOLD' + (o.next_step ? ' — ' + o.next_step : '')));
-  else if (o.next_step && !shipped) c.append(el('div', 'next clamp', 'Next: ' + o.next_step));
+  if (d !== null && !shipped) c.append(el('div', 'row' + (d < 0 ? ' over' : ''), d === 0 ? t('Due TODAY') : t('Due {d}', { d: fmtDue(o.due) })));
+  if (o.hold) c.append(el('div', 'next clamp', t('⏸ ON HOLD') + (o.next_step ? ' — ' + o.next_step : '')));
+  else if (o.next_step && !shipped) c.append(el('div', 'next clamp', t('Next: {t}', { t: o.next_step })));
   return c;
 }
 
 function render() {
   if (!DATA) return;
   PRODUCTION = DATA.production || PRODUCTION; DUE_SOON = DATA.dueSoonDays ?? 2; PAGE_S = DATA.pageSeconds || 10;
-  $('legend-soon').textContent = DUE_SOON === 0 ? 'Due today' : 'Due within ' + DUE_SOON + ' day' + (DUE_SOON === 1 ? '' : 's');
+  $('legend-soon').textContent = DUE_SOON === 0 ? t('Due today') : t(DUE_SOON === 1 ? 'Due within {n} day' : 'Due within {n} days', { n: DUE_SOON });
   const all = DATA.stages, last = all[all.length - 1];       // the last stage ("Shipped") is not part of the live workflow: shipped jobs are catalogued
   const orders = DATA.orders.filter(o => o.stage !== last);
   const neta = DATA.netaStage, anyNeta = orders.some(o => o.neta || o.stage === neta);
   const known = all.slice(0, -1).filter(n => n !== neta || anyNeta);   // the optional NETA Testing column only appears while a job needs NETA
   const stray = orders.filter(o => !known.includes(o.stage));
-  const stages = stray.length ? known.concat('⚠ Unknown stage') : known;
-  const stageOf = o => known.includes(o.stage) ? o.stage : '⚠ Unknown stage';
-  $('name').textContent = DATA.name || 'Production Board';
-  document.title = (DATA.name || 'Production') + ' Board';
+  const UNK = '⚠ Unknown stage', stages = stray.length ? known.concat(UNK) : known;
+  const stageOf = o => known.includes(o.stage) ? o.stage : UNK;
+  $('name').textContent = DATA.name || t('Production Board');
+  document.title = DATA.name ? DATA.name + (I.lang === 'es' ? ' – Tablero' : ' Board') : t('Production Board');
   const active = orders;
-  $('shipped7').textContent = DATA.shipped7d > 0 ? `Shipped to site in the last 7 days: ${DATA.shipped7d}` : '';
+  $('shipped7').textContent = DATA.shipped7d > 0 ? t('Shipped to site in the last 7 days: {n}', { n: DATA.shipped7d }) : '';
   const prodN = active.filter(o => PRODUCTION.includes(o.stage)).length;
   const ready = active.filter(o => o.stage === all[all.length - 2]).length;
   const behind = active.filter(o => { const d = days(o.due); return d !== null && d < 0; }).length;  // held jobs count too
   const hold = active.filter(o => o.hold).length;
-  const S = [['Active', active.length, ''], ['In production', prodN, 'prod'], ['Ready to ship', ready, 'ok'], ['Overdue', behind, behind ? 'bad' : ''], ['On hold', hold, hold ? 'hold' : '']];
+  const S = [[t('Active'), active.length, ''], [t('In production'), prodN, 'prod'], [t('Ready to ship'), ready, 'ok'], [t('Overdue'), behind, behind ? 'bad' : ''], [t('On hold'), hold, hold ? 'hold' : '']];
   $('stats').replaceChildren(...S.map(([l, n, c]) => { const d = el('div', 'stat ' + c); d.append(el('b', '', n), el('span', '', l)); return d; }));
 
   const main = $('cols'); main.style.gridTemplateColumns = `repeat(${stages.length},minmax(0,1fr))`;
   const cols = stages.map(st => {
     const list = orders.filter(o => stageOf(o) === st);
-    const col = el('section', 'col'), h = el('h2', '', st); h.append(el('em', '', list.length)); col.append(h);
+    const col = el('section', 'col'), h = el('h2', '', I.stage(st)); h.append(el('em', '', list.length)); col.append(h);
     const box = el('div', 'cards'); col.append(box);
     return { st, list, col, box };
   });
@@ -190,7 +194,7 @@ function showPages() {
     const idx = tick % p.pages.length;
     p.pages.forEach((pg, i) => pg.forEach(c => c.style.display = i === idx ? '' : 'none'));
     p.pager.style.display = p.pages.length > 1 ? '' : 'none';
-    p.pager.textContent = `page ${idx + 1}/${p.pages.length} · ${p.total} jobs`;
+    p.pager.textContent = t('page {i}/{n} · {t} jobs', { i: idx + 1, n: p.pages.length, t: p.total });
   });
 }
 
@@ -198,7 +202,7 @@ let pollOk = false;
 function setLive(on) { if (on !== undefined) pollOk = on; updateLive(); }
 function updateLive() {   // "Live" only when the instant-update stream is really open; polling alone is flagged as delayed
   const l = $('live'), sse = es && es.readyState === 1;
-  l.textContent = pollOk ? (sse ? 'Live' : 'Updates delayed') : 'Reconnecting';
+  l.textContent = t(pollOk ? (sse ? 'Live' : 'Updates delayed') : 'Reconnecting');
   l.className = 'live' + (pollOk && sse ? '' : pollOk ? ' slow' : ' off');
 }
 function msg(t) { const m = $('msg'); m.style.display = t ? 'flex' : 'none'; m.textContent = t || ''; }
@@ -206,7 +210,7 @@ function msg(t) { const m = $('msg'); m.style.display = t ? 'flex' : 'none'; m.t
 async function load() {
   try {
     const r = await fetch('/api/board' + qs, { cache: 'no-store' });
-    if (r.status === 401) { msg('This board needs its access key.\nCheck the address on this TV includes ?key=…'); setLive(false); return; }
+    if (r.status === 401) { msg(t('This board needs its access key.\nCheck the address on this TV includes ?key=…')); setLive(false); return; }
     if (!r.ok) throw new Error(r.status);
     DATA = await r.json(); lastOk = Date.now(); msg(''); setLive(true); render();
   } catch { setLive(false); }
@@ -225,12 +229,12 @@ function connect() {
 }
 
 function tickClock() {
-  $('clock').textContent = new Date().toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  $('clock').textContent = new Date().toLocaleString(I.loc, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const stale = lastOk && Date.now() - lastOk > 90000;
   const b = $('banner'), was = b.style.display === 'block';
   b.style.display = stale ? 'block' : 'none';
   if (was !== !!stale) requestAnimationFrame(render);   // column heights changed: re-pack the pages
-  if (stale) b.textContent = '⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update ' + new Date(lastOk).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')';
+  if (stale) b.textContent = t('⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update {t})', { t: new Date(lastOk).toLocaleTimeString(I.loc, { hour: 'numeric', minute: '2-digit' }) });
 }
 function tryReload() {   // only reload if the server can actually serve the page, otherwise we'd strand the TV on an error page
   fetch('/healthz', { cache: 'no-store' }).then(r => r.ok ? location.reload() : Promise.reject()).catch(() => setTimeout(tryReload, 300000));
@@ -242,6 +246,7 @@ setTimeout(function rotate() { tick++; showPages(); setTimeout(rotate, (PAGE_OVE
 setInterval(updateLive, 5000);
 setInterval(tryReload, 6 * 3600e3);               // pick up new versions, recover from any leaks
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 250); });
+I.button($('lang')); I.apply();
 tickClock(); load(); connect();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => requestAnimationFrame(render));   // re-pack once real font metrics are known
 </script></body></html>

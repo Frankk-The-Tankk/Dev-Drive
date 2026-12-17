@@ -25,6 +25,10 @@ A job whose stage no longer exists in `STAGES` appears in an extra "⚠ Unknown 
 ## What the crew can do (`/admin`)
 Advance / go back a stage, put on hold, edit any field, create and delete work orders, search, filter by **Job #** (type or pick it in the header box), open the **Catalog** of shipped jobs (and reopen one if it was shipped by mistake), upload files, keep each job's material checklist, and (under **Tools**) download a CSV, open the TV view or print QR labels for the jobs currently listed. **Label** on a job prints one 4×3 in QR sticker. Work order numbers must be unique. Scanning a label opens that job on the tablet (`/admin?wo=FAB-0024`). The page refreshes itself every few seconds, and edits only send the fields you changed, so two people editing the same job don't overwrite each other's other fields.
 
+## English / Spanish
+
+Both the TV board and the update page have an **Español / English** button (top of the page; also on the sign-in screen). The choice is remembered per browser. For a TV, either press the button once or open its address with `?lang=es` (for example `https://board.example.com/?key=…&lang=es`) and it sticks. The ten standard stage names are translated; a stage the shop has renamed in Settings is shown exactly as typed, and so are job data (job numbers, item names, crew, notes, next steps). Server messages are translated too. CSV exports and the printed QR label text follow the page's language only for the label (CSV headers stay English). Translations live in `public/i18n.js`: edit the Spanish there if a word should change.
+
 ## Settings screen (Tools → Settings on the update page)
 Managers can change these without IT; the TV follows within a second:
 * **Board name** shown on the TV and browser tab.
