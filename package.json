@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
-    "dev": "SEED=1 node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning server.js --seed",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
   }
 }

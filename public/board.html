@@ -15,6 +15,7 @@ h1{margin:0;font-size:2.2vw;letter-spacing:.05em;text-transform:uppercase;white-
 h1+small{display:block;font-size:.95vw;color:var(--mute);letter-spacing:.15em;text-transform:uppercase;white-space:nowrap}
 .live{flex:none;font-size:1.1vw;padding:.3vw .9vw;border-radius:99px;background:#1d3a2a;color:var(--ok)}
 .live.off{background:#3a1d1d;color:var(--bad)}
+.live.slow{background:#3a2f12;color:var(--warn)}
 .live::before{content:"● "}
 .stats{flex:none;display:flex;gap:.8vw}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.4vw 1.1vw;text-align:center;min-width:8vw}
@@ -28,18 +29,18 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
 .col h2{margin:0;padding:.6vw .7vw;font-size:1.05vw;text-transform:uppercase;letter-spacing:.04em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between;gap:.4vw;min-height:3.3vw;align-items:flex-start}
 .col h2 em{font-style:normal;color:var(--mute);font-weight:800;font-size:1.3vw}
 .cards{padding:.45vw;display:flex;flex-direction:column;gap:.45vw;overflow:hidden;flex:1;min-height:0;position:relative}
-.card{background:#1f2631;border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
+.card{max-height:100%;overflow:hidden;background:#1f2631;border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
 .card.prod{border-color:var(--prod)}.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.75}
-.top{font-size:1.7vw;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.top{font-size:1.7vw;font-weight:800;line-height:1.1;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .sub{display:flex;gap:.4vw;align-items:center;flex-wrap:wrap;min-height:1.3vw}
 .tag{flex:none;font-size:.9vw;border:1px solid;border-radius:.3vw;padding:0 .3vw;font-weight:800;white-space:nowrap;align-self:center}
 .tag.rush{color:var(--bad)}.tag.late{color:#fff;background:var(--bad);border-color:var(--bad)}
-.wo{font-size:1vw;color:var(--mute);font-weight:600;white-space:nowrap;margin-right:auto}
+.wo{font-size:1vw;color:var(--mute);font-weight:600;margin-right:auto;min-width:0;overflow-wrap:anywhere}
 .clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
 .item{font-size:1.25vw;margin:.15vw 0;line-height:1.15;-webkit-line-clamp:2}
 .bar{height:.6vw;background:#10141a;border-radius:9px;margin:.25vw 0;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent)}
-.row{display:flex;justify-content:space-between;gap:.5vw;font-size:1.1vw;color:#c4cedb;line-height:1.25;overflow-wrap:anywhere}
+.row{max-height:2.6em;overflow:hidden;display:flex;justify-content:space-between;gap:.5vw;font-size:1.1vw;color:#c4cedb;line-height:1.25;overflow-wrap:anywhere}
 .row .q,.row.q{font-size:1.2vw;font-weight:800;color:var(--text)}
 .row.over{color:var(--bad);font-weight:800}
 .next{font-size:1.1vw;color:#e8edf4;margin-top:.15vw;line-height:1.2;-webkit-line-clamp:2}
@@ -123,12 +124,16 @@ function card(o, last) {
 
 function render() {
   if (!DATA) return;
-  const { stages, orders } = DATA, last = stages[stages.length - 1];
+  const known = DATA.stages, last = known[known.length - 1];
+  const orders = DATA.orders;
+  const stray = orders.filter(o => !known.includes(o.stage));
+  const stages = stray.length ? known.concat('⚠ Unknown stage') : known;
+  const stageOf = o => known.includes(o.stage) ? o.stage : '⚠ Unknown stage';
   $('name').textContent = DATA.name || 'Production Board';
   document.title = (DATA.name || 'Production') + ' Board';
   const active = orders.filter(o => o.stage !== last);
   const prodN = active.filter(o => PRODUCTION.includes(o.stage)).length;
-  const ready = active.filter(o => o.stage === stages[stages.length - 2]).length;
+  const ready = active.filter(o => o.stage === known[known.length - 2]).length;
   const behind = active.filter(o => { const d = days(o.due); return d !== null && d < 0; }).length;  // held jobs count too
   const hold = active.filter(o => o.hold).length;
   const S = [['Active', active.length, ''], ['In production', prodN, 'prod'], ['Ready to ship', ready, 'ok'], ['Overdue', behind, behind ? 'bad' : ''], ['On hold', hold, hold ? 'hold' : '']];
@@ -136,7 +141,7 @@ function render() {
 
   const main = $('cols'); main.style.gridTemplateColumns = `repeat(${stages.length},minmax(0,1fr))`;
   const cols = stages.map(st => {
-    const list = orders.filter(o => o.stage === st);
+    const list = orders.filter(o => stageOf(o) === st);
     const col = el('section', 'col'), h = el('h2', '', st); h.append(el('em', '', list.length)); col.append(h);
     const box = el('div', 'cards'); col.append(box);
     return { st, list, col, box };
@@ -173,7 +178,13 @@ function showPages() {
   });
 }
 
-function setLive(on) { const l = $('live'); l.textContent = on ? 'Live' : 'Reconnecting'; l.className = 'live' + (on ? '' : ' off'); }
+let pollOk = false;
+function setLive(on) { if (on !== undefined) pollOk = on; updateLive(); }
+function updateLive() {   // "Live" only when the instant-update stream is really open; polling alone is flagged as delayed
+  const l = $('live'), sse = es && es.readyState === 1;
+  l.textContent = pollOk ? (sse ? 'Live' : 'Updates delayed') : 'Reconnecting';
+  l.className = 'live' + (pollOk && sse ? '' : pollOk ? ' slow' : ' off');
+}
 function msg(t) { const m = $('msg'); m.style.display = t ? 'flex' : 'none'; m.textContent = t || ''; }
 
 async function load() {
@@ -189,10 +200,10 @@ let es, backoff = 1000;
 function connect() {
   try { es && es.close(); } catch {}
   es = new EventSource('/api/stream' + qs);
-  es.onopen = () => { backoff = 1000; load(); };
+  es.onopen = () => { backoff = 1000; updateLive(); load(); };
   es.onmessage = load;
   es.onerror = () => {
-    setLive(false);
+    updateLive(); load();   // check right away whether the server is really gone
     if (es.readyState === 2) { es.close(); setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); }  // server answered with an error: retry ourselves
   };
 }
@@ -200,8 +211,9 @@ function connect() {
 function tickClock() {
   $('clock').textContent = new Date().toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const stale = lastOk && Date.now() - lastOk > 90000;
-  const b = $('banner');
+  const b = $('banner'), was = b.style.display === 'block';
   b.style.display = stale ? 'block' : 'none';
+  if (was !== !!stale) requestAnimationFrame(render);   // column heights changed: re-pack the pages
   if (stale) b.textContent = '⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update ' + new Date(lastOk).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')';
 }
 function tryReload() {   // only reload if the server can actually serve the page, otherwise we'd strand the TV on an error page
@@ -211,7 +223,9 @@ function tryReload() {   // only reload if the server can actually serve the pag
 setInterval(load, 30000);                         // safety net if the live stream drops
 setInterval(tickClock, 1000);
 setInterval(() => { tick++; showPages(); }, PAGE_MS);
+setInterval(updateLive, 5000);
 setInterval(tryReload, 6 * 3600e3);               // pick up new versions, recover from any leaks
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 250); });
 tickClock(); load(); connect();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => requestAnimationFrame(render));   // re-pack once real font metrics are known
 </script></body></html>

@@ -13,21 +13,22 @@ Each card: job number, work order, assembly, progress bar with qty complete and 
 Card colors: **green** on schedule · **blue** in production (Cutting & Prep, Fabrication) · **amber** due within 2 days · **red** overdue · **purple** on hold / awaiting material (an overdue held job also carries an OVERDUE tag and counts under Overdue).
 
 If a column has more jobs than fit, the column pages automatically every 10 s ("page 2/3 · 14 jobs"). Jobs are ordered RUSH first, then by due date. Shipped jobs stay in the Shipped column for 24 hours, then leave the TV (they stay in the database and the CSV export).
-If the TV loses the server for 90 s it shows a red "may be out of date" banner.
+The status pill shows **Live** (instant updates), **Updates delayed** (the instant channel is blocked, e.g. by a proxy; the board still refreshes every 30 s) or **Reconnecting** (server unreachable). After 90 s without data a red "may be out of date" banner appears.
+A job whose stage no longer exists in `STAGES` appears in an extra "⚠ Unknown stage" column rather than vanishing.
 
 ## What the crew can do (`/admin`)
-Advance / go back a stage, put on hold, edit any field, create and delete work orders, search, show shipped jobs, download a CSV, and **print 4×3 in QR labels** (one job, or all active jobs). Scanning a label opens that job on the tablet (`/admin?wo=FAB-0024`). The page refreshes itself every few seconds, and edits only send the fields you changed, so two people editing the same job don't overwrite each other's other fields.
+Advance / go back a stage, put on hold, edit any field, create and delete work orders, search, show shipped jobs, and (under **Tools**) download a CSV, open the TV view or print QR labels for the jobs currently listed. **Label** on a job prints one 4×3 in QR sticker. Work order numbers must be unique. Scanning a label opens that job on the tablet (`/admin?wo=FAB-0024`). The page refreshes itself every few seconds, and edits only send the fields you changed, so two people editing the same job don't overwrite each other's other fields.
 
 ## Settings (environment variables)
 
 | Variable | What it does |
 |---|---|
-| `ADMIN_PIN` | **Required in production**, at least 6 characters, not `1234`. PIN for the update page. |
+| `ADMIN_PIN` | PIN for the update page. With `NODE_ENV=production` (the Docker image sets this) it is **required**, at least 6 characters, not `1234`; the app refuses to start otherwise. Outside production the default `1234` works, for local trials only. |
 | `BOARD_KEY` | Optional. If set, the TV address must end in `/?key=THE_KEY`. Recommended if the server is reachable from the internet. |
 | `BOARD_NAME` | Title on the TV, e.g. your company name. |
-| `STAGES` | Optional comma-separated stage list (last one = shipped). The TV's blue "in production" color is tied to the stage names `Cutting & Prep` and `Fabrication`. |
+| `STAGES` | Optional comma-separated stage list (last one = shipped). The TV's blue "in production" color is tied to the stage names `Cutting & Prep` and `Fabrication`. Renaming stages on a database that already has jobs leaves those jobs in the "Unknown stage" column until you move them; set this once before go-live. |
 | `DATA_DIR` | Where the database lives. **Must be a persistent disk**, writable by the app user. |
-| `TRUST_PROXY` | Set to `1` when running behind a reverse proxy/load balancer so the PIN lockout and connection limits use each user's real IP (from `X-Forwarded-For`). Never set it when the app is directly reachable by users. |
+| `TRUST_PROXY` | Set to `1` when running behind a reverse proxy/load balancer that **appends** to `X-Forwarded-For` (nginx `$proxy_add_x_forwarded_for`, most load balancers), so the PIN lockout and connection limits use each user's real IP (the last entry). Never set it when the app is directly reachable by users. |
 | `TZ` | Time zone for backup file dates, e.g. `America/New_York`. |
 | `PORT` | Defaults to 3000 (8080 in Docker). |
 
@@ -35,7 +36,7 @@ Brand color: change `--accent` at the top of `public/board.html`.
 
 ## Run locally
 ```bash
-npm run dev      # demo data on http://localhost:3000 , PIN 1234
+npm run dev      # demo data on http://localhost:3000 , PIN 1234 (works on Windows too)
 npm test         # automated API tests
 ```
 Needs Node 22.13+. There are no npm packages to install.
@@ -49,9 +50,9 @@ The board reconnects by itself after network loss and reloads itself every 6 hou
 Options: `?page=15` seconds per page of a long column.
 
 ## Backups & export
-* Every hour the server refreshes today's copy of the database in `DATA_DIR/backups/shop-YYYY-MM-DD.db`; the newest 14 days are kept. These are on the same disk as the database, so also snapshot the disk or copy them off the machine.
+* Every hour the server refreshes today's copy of the database in `DATA_DIR/backups/shop-YYYY-MM-DD.db` (the date uses the server's `TZ`); the newest 14 days are kept. These are on the same disk as the database, so also snapshot the disk or copy them off the machine.
 * CSV export: "Tools → Download CSV" on the update page (or `GET /api/export.csv` with header `x-admin-pin`).
-* Restore: stop the app, replace `DATA_DIR/shop.db` with a backup file (delete any `shop.db-wal`/`shop.db-shm` next to it), start the app.
+* Restore: stop the app, **first copy the current `shop.db` and the whole `backups/` folder somewhere safe**, then replace `DATA_DIR/shop.db` with the backup file you want (delete any `shop.db-wal`/`shop.db-shm` next to it) and start the app. The app does not overwrite today's backup when it starts, but it does after the next hourly refresh.
 
 ## Known limits (v1)
 One shared PIN (no per-person logins or change history), one site, no inventory/BOM, no Revit/BIM link, no email alerts. Cards are not drag-and-drop.

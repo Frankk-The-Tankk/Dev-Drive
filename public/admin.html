@@ -44,9 +44,11 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
   @page{size:4in 3in;margin:0}
   .label{width:4in;height:3in;padding:.2in;page-break-after:always;display:flex;gap:.15in;align-items:center;font-family:system-ui,sans-serif;color:#000;overflow:hidden}
   .label svg{width:1.7in;height:1.7in;flex:none}
-  .label .t{min-width:0}.label .wo{font-size:26pt;font-weight:800;line-height:1}
-  .label .jb{font-size:18pt;font-weight:700;margin-top:4pt}.label .it{font-size:13pt;margin-top:4pt;overflow-wrap:anywhere}
-  .label .qt{font-size:13pt;margin-top:4pt}.label small{font-size:8pt;display:block;margin-top:6pt}
+  .label .t{min-width:0;flex:1;max-height:2.6in;overflow:hidden}
+  .label .wo,.label .jb,.label .it{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+  .label .wo{font-size:22pt;font-weight:800;line-height:1.05;-webkit-line-clamp:2}
+  .label .jb{font-size:15pt;font-weight:700;margin-top:4pt;-webkit-line-clamp:1}.label .it{font-size:12pt;margin-top:4pt;-webkit-line-clamp:3}
+  .label .qt{font-size:12pt;margin-top:4pt}.label small{font-size:8pt;display:block;margin-top:6pt}
 }
 </style></head><body>
 <div id="login" class="login">
@@ -56,12 +58,12 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 </div>
 <div id="app" hidden>
 <header><h1>Update production</h1><input id="filter" type="search" placeholder="Search job, WO, crew, stage…" aria-label="Search">
-  <button id="new">+ New</button><button class="sec" id="more">⋯</button></header>
+  <button id="new">+ New</button><button class="sec" id="more">Tools</button></header>
 <div id="net">Can't reach the server – retrying…</div>
 <div class="wrap">
   <details id="menu" style="display:none"><summary>Tools</summary>
-    <div class="row" style="margin-top:8px"><button class="sec" id="labelall">Print labels (active jobs)</button><button class="sec" id="csv">Download CSV</button>
-    <a href="/" target="_blank"><button class="sec" type="button">Open TV view</button></a><button class="sec" id="out">Sign out</button></div></details>
+    <div class="row" style="margin-top:8px"><button class="sec" id="labelall">Print labels (jobs shown below)</button><button class="sec" id="csv">Download CSV</button>
+    <a id="tvlink" href="/" target="_blank"><button class="sec" type="button">Open TV view</button></a><button class="sec" id="out">Sign out</button></div></details>
   <details><summary>How to use this page</summary><ol>
     <li>Find the job (search by job number, work order or crew).</li>
     <li>When a job finishes its current stage, tap <b>Advance ▶</b>. The TV updates within a second or two.</li>
@@ -81,7 +83,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <script>
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-let PIN = localStorage.getItem('pin') || '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false;
+let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false;
 
 const FIELDS = [
   ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }],
@@ -108,7 +110,7 @@ function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidd
 
 async function load() {
   try {
-    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; $('net').style.display = 'none'; draw();
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw();
     const p = new URLSearchParams(location.search);
     if (!ONCE && (p.get('wo') || p.get('id'))) {
       ONCE = true; const wo = p.get('wo'), id = p.get('id');
@@ -144,7 +146,7 @@ function draw() {
     r.append(el('span', 'pill', (o.hold ? 'HOLD · ' : '') + o.stage)); c.append(r);
     const b = el('div', 'row'); b.style.marginTop = '8px';
     const back = el('button', 'sec', '◀ Back'); back.disabled = i <= 0; back.onclick = () => patch(o.id, { stage: STAGES[i - 1] }, back);
-    const adv = el('button', '', i < STAGES.length - 1 ? 'Advance ▶ ' + STAGES[i + 1] : 'Shipped'); adv.disabled = i >= STAGES.length - 1 || BUSY; adv.onclick = () => patch(o.id, { stage: STAGES[i + 1] }, adv);
+    const adv = el('button', '', i < STAGES.length - 1 ? 'Advance ▶ ' + STAGES[i + 1] : 'Shipped'); adv.disabled = i < 0 || i >= STAGES.length - 1 || BUSY; adv.onclick = () => patch(o.id, { stage: STAGES[i + 1] }, adv);
     const hold = el('button', 'sec', o.hold ? 'Release hold' : 'Put on hold'); hold.disabled = o.stage === last; hold.onclick = () => patch(o.id, { hold: o.hold ? 0 : 1 }, hold);
     const ed = el('button', 'sec', 'Edit'); ed.onclick = () => openForm(o);
     const lb = el('button', 'sec', 'Label'); lb.onclick = () => printLabels([o]);
@@ -181,6 +183,7 @@ $('form').onsubmit = async e => {
   const f = $('form'); $('err').textContent = '';
   if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); $('err').textContent = `Please fix “${bad.previousSibling.textContent.replace(' *', '')}”: ${bad.validationMessage}`; bad.focus(); return; }
   const all = Object.fromEntries(new FormData(f));
+  if (all.stage === STAGES[STAGES.length - 1]) all.hold = '0';   // shipped jobs cannot be on hold
   let body;
   if (EDIT) { body = {}; for (const k in all) if (!same(all[k], EDIT[k]) && !(all[k] === '' && typeof EDIT[k] === 'number')) body[k] = all[k]; }   // send only what changed, so we never overwrite a coworker's edit
   else { body = {}; for (const k in all) if (all[k] !== '') body[k] = all[k]; }

@@ -76,6 +76,18 @@ if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders
   }
 }
 
+// Backfill rows written by older versions (NULLs, missing ship dates) so every row obeys today's rules.
+db.prepare(`UPDATE orders SET job=COALESCE(job,''), item=COALESCE(item,''), stage=COALESCE(stage,''), qty=COALESCE(qty,1), qty_done=COALESCE(qty_done,0),
+  priority=COALESCE(priority,0), hold=COALESCE(hold,0), budget_hours=COALESCE(budget_hours,0), actual_hours=COALESCE(actual_hours,0),
+  due=COALESCE(due,''), next_step=COALESCE(next_step,''), notes=COALESCE(notes,''), wo=COALESCE(wo,''), crew=COALESCE(crew,''), jobsite=COALESCE(jobsite,''),
+  updated_at=COALESCE(NULLIF(updated_at,''),?)`).run(new Date().toISOString());
+db.prepare("UPDATE orders SET shipped_at=COALESCE(NULLIF(updated_at,''),?), qty_done=qty, hold=0 WHERE stage=? AND shipped_at IS NULL")
+  .run(new Date().toISOString(), DONE);
+{
+  const odd = db.prepare(`SELECT COUNT(*) n FROM orders WHERE stage NOT IN (${STAGES.map(() => '?').join(',')})`).get(...STAGES).n;
+  if (odd) log('warn', `${odd} order(s) have a stage that is not in STAGES; they will show in an "Unknown stage" column on the TV.`);
+}
+
 // ---- Validation -----------------------------------------------------------
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = msg => new HttpError(400, msg);
@@ -102,14 +114,18 @@ function clean(body, partial) {
   }
   for (const [f, lo, hi, int] of [['qty', 1, 1e6, true], ['qty_done', 0, 1e6, true], ['budget_hours', 0, 1e5, false], ['actual_hours', 0, 1e5, false]]) {
     if (body[f] === undefined || body[f] === null || body[f] === '') continue;
-    const n = Number(body[f]);
+    const raw = typeof body[f] === 'string' ? body[f].trim() : body[f];
+    if (typeof raw !== 'number' && !(typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw))) throw bad(`${LABEL[f]} must be a number from ${lo} to ${hi}`);
+    const n = Number(raw);
     if (!Number.isFinite(n) || n < lo || n > hi) throw bad(`${LABEL[f]} must be a number from ${lo} to ${hi}`);
     if (int && !Number.isInteger(n)) throw bad(`${LABEL[f]} must be a whole number`);
     o[f] = n;
   }
   for (const f of ['priority', 'hold']) {
     if (body[f] === undefined || body[f] === null || body[f] === '') continue;
-    o[f] = Number(body[f]) ? 1 : 0;
+    const v = body[f];
+    if (![0, 1, '0', '1', true, false, 'true', 'false'].includes(v)) throw bad(`${f === 'hold' ? 'On hold' : 'Priority'} must be 0 or 1`);
+    o[f] = (v === 1 || v === '1' || v === true || v === 'true') ? 1 : 0;
   }
   if (body.due !== undefined && body.due !== null) {
     const due = String(body.due).trim();
@@ -129,6 +145,11 @@ function clean(body, partial) {
   return o;
 }
 
+function checkWo(wo, exceptId) {
+  if (wo && db.prepare('SELECT 1 FROM orders WHERE wo=? COLLATE NOCASE AND id<>?').get(wo, exceptId || 0))
+    throw bad(`Work order number ${wo} is already used by another order`);
+}
+
 // ---- Data access ----------------------------------------------------------
 const now = () => new Date().toISOString();
 const BOARD_COLS = 'id,job,wo,crew,item,qty,qty_done,stage,due,priority,hold,next_step,budget_hours,actual_hours'; // never notes/jobsite
@@ -144,6 +165,7 @@ const q = {
 // Shipping rules in one place: shipped orders are complete, not held, and carry a shipped_at stamp.
 function finalize(o, cur) {
   const r = { ...(cur || {}), ...o };
+  r.qty = r.qty ?? 1; r.qty_done = r.qty_done ?? 0;
   if (r.stage === DONE) {
     r.shipped_at = (cur && cur.shipped_at) || now();
     r.qty_done = r.qty;
@@ -161,19 +183,21 @@ const broadcast = () => { for (const r of clients.keys()) { try { r.write('data:
 
 function save(row, id) {
   const cols = COLUMNS.map(c => c[0]);
-  const vals = cols.map(c => row[c] ?? (c === 'shipped_at' ? null : undefined));
+  const NUMERIC = new Set(['budget_hours', 'actual_hours', 'hold', 'qty', 'qty_done', 'priority']);
+  const vals = cols.map(c => row[c] ?? (c === 'shipped_at' ? null : NUMERIC.has(c) ? 0 : ''));
   if (id) {
-    db.prepare(`UPDATE orders SET ${cols.map(c => c + '=?')} WHERE id=?`).run(...vals.map(v => v ?? ''), id);
+    db.prepare(`UPDATE orders SET ${cols.map(c => c + '=?')} WHERE id=?`).run(...vals, id);
     // shipped_at must stay NULL (not '') when not shipped
     if (!row.shipped_at) db.prepare('UPDATE orders SET shipped_at=NULL WHERE id=?').run(id);
     return q.get(id);
   }
-  const r = db.prepare(`INSERT INTO orders (${cols}) VALUES (${cols.map(() => '?')})`).run(...vals.map(v => v ?? ''));
+  const r = db.prepare(`INSERT INTO orders (${cols}) VALUES (${cols.map(() => '?')})`).run(...vals);
   const nid = Number(r.lastInsertRowid);
   if (!row.shipped_at) db.prepare('UPDATE orders SET shipped_at=NULL WHERE id=?').run(nid);
   return q.get(nid);
 }
 function insert(o) {
+  checkWo(o.wo, 0);
   const base = { job: '', wo: '', crew: '', budget_hours: 0, actual_hours: 0, hold: 0, jobsite: '', item: '', qty: 1, qty_done: 0, stage: STAGES[0], due: '', priority: 0, next_step: '', notes: '' };
   const row = save(finalize({ ...base, ...o }, null));
   broadcast();
@@ -182,6 +206,7 @@ function insert(o) {
 function update(id, o) {
   const cur = q.get(id);
   if (!cur) return null;
+  checkWo(o.wo, id);
   const row = save(finalize(o, cur), id);
   broadcast();
   return row;
@@ -193,7 +218,7 @@ function remove(id) {
 }
 
 // ---- Demo data (only with SEED=1 on an empty database) --------------------
-if (process.env.SEED === '1' && !db.prepare('SELECT 1 FROM orders').get()) {
+if ((process.env.SEED === '1' || process.argv.includes('--seed')) && !db.prepare('SELECT 1 FROM orders').get()) {
   const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   [
     ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Fabrication', d(3), 1, 'Shop Crew 2', 80, 56, 0, 'Finish welds, then QC'],
@@ -209,11 +234,12 @@ if (process.env.SEED === '1' && !db.prepare('SELECT 1 FROM orders').get()) {
 
 // ---- Backups: hourly refresh of today's copy; newest 14 days kept ----------
 function localDate() { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; }
-function backup() {
+function backup(startup) {
   try {
     const dir = path.join(DATA_DIR, 'backups');
     fs.mkdirSync(dir, { recursive: true });
     const final = path.join(dir, `shop-${localDate()}.db`), tmp = final + '.tmp';
+    if (startup && fs.existsSync(final)) return; // after a restore, keep today's earlier copy until the first hourly refresh
     fs.rmSync(tmp, { force: true });
     db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
     fs.renameSync(tmp, final); // atomic replace: a half-written backup never becomes "the backup"
@@ -221,8 +247,8 @@ function backup() {
       .forEach(n => fs.unlinkSync(path.join(dir, n)));
   } catch (e) { log('error', `backup failed: ${e.message}`); }
 }
-backup();
-setInterval(backup, 3600e3).unref();
+backup(true);
+setInterval(() => backup(false), 3600e3).unref();
 
 // ---- HTTP helpers ---------------------------------------------------------
 const sha = s => crypto.createHash('sha256').update(String(s)).digest();
@@ -239,7 +265,12 @@ function send(res, code, body, type = 'application/json', extra = {}) {
   res.writeHead(code, { ...SEC_HEADERS, 'Content-Type': type, ...(type.startsWith('text/html') ? { 'Content-Security-Policy': CSP } : {}), ...extra });
   res.end(buf);
 }
-const clientIp = req => (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+// Behind a trusted proxy that APPENDS to X-Forwarded-For (nginx $proxy_add_x_forwarded_for, most load balancers),
+// the last entry is the address the proxy itself saw; earlier entries are client-supplied and can be forged.
+const clientIp = req => {
+  if (TRUST_PROXY) { const p = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean); if (p.length) return p[p.length - 1]; }
+  return req.socket.remoteAddress || '?';
+};
 
 function readBody(req) {
   return new Promise((ok, fail) => {
@@ -261,10 +292,13 @@ function readBody(req) {
 // Failed-PIN throttle: 5 misses per client IP, then locked for a minute.
 const fails = new Map();
 function pinGate(req) {
-  const ip = clientIp(req), f = fails.get(ip);
+  const ip = clientIp(req);
+  let f = fails.get(ip);
+  if (f && f.until && f.until <= Date.now()) { fails.delete(ip); f = undefined; } // lockout served: start counting afresh
   if (f && f.until > Date.now()) throw new HttpError(429, 'Too many wrong PINs. Wait a minute and try again.');
   if (eq(String(req.headers['x-admin-pin'] || ''), ADMIN_PIN)) { fails.delete(ip); return; }
   const n = (f && Date.now() - f.last < 600e3 ? f.n : 0) + 1;
+  if (!fails.has(ip) && fails.size >= 10000) fails.delete(fails.keys().next().value);
   fails.set(ip, { n, until: n >= 5 ? Date.now() + 60e3 : 0, last: Date.now() });
   log('warn', `wrong PIN from ${ip} (attempt ${n})`);
   throw new HttpError(401, 'Wrong PIN');
@@ -314,7 +348,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p.startsWith('/api/')) {
       pinGate(req);
-      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.all() });
+      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.all(), boardKey: BOARD_KEY });
       if (p === '/api/export.csv' && req.method === 'GET') {
         const rows = q.all(), cols = COLUMNS.map(c => c[0]).concat('id');
         const body = [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\r\n');
@@ -330,7 +364,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: 'Not found' });
     }
 
-    if (STATIC[p] && req.method === 'GET') {
+    if (STATIC[p] && (req.method === 'GET' || req.method === 'HEAD')) {
       const f = STATIC[p];
       return send(res, 200, fs.readFileSync(path.join(__dirname, 'public', f)), MIME[path.extname(f)]);
     }
@@ -346,12 +380,13 @@ const server = http.createServer(async (req, res) => {
 });
 server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); });
 server.keepAliveTimeout = 65e3;
+server.on('error', e => { log('error', `cannot listen on port ${PORT}: ${e.message}`); process.exit(1); });
 server.listen(PORT, () => log('info', `Shop board on :${PORT} (TV: /  Update: /admin)${ADMIN_PIN === '1234' ? '  WARNING: default ADMIN_PIN' : ''}`));
 
 setInterval(() => { for (const r of clients.keys()) { try { r.write(': ping\n\n'); } catch { clients.delete(r); } } }, 25e3).unref();
 
 process.on('unhandledRejection', e => log('error', `unhandledRejection: ${e && e.stack || e}`));
-process.on('uncaughtException', e => log('error', `uncaughtException: ${e && e.stack || e}`));
+process.on('uncaughtException', e => { log('error', `uncaughtException: ${e && e.stack || e}`); process.exit(1); }); // restart policy brings it back clean
 
 // ---- Graceful shutdown (Docker sends SIGTERM) -----------------------------
 function shutdown(sig) {
@@ -360,6 +395,7 @@ function shutdown(sig) {
   for (const r of clients.keys()) { try { r.end(); } catch { /* ignore */ } }
   server.close(() => { try { db.close(); } catch { /* ignore */ } process.exit(0); });
   server.closeIdleConnections?.();
+  setTimeout(() => server.closeAllConnections?.(), 500).unref(); // anything still open after a short grace period
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

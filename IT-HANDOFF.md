@@ -9,13 +9,13 @@ Node 22.13+ app, **no npm dependencies**, data in one SQLite file. Features and 
       **The image build has not been tested by the developer** (no Docker daemon was available); please build it and run the acceptance tests in section 7.
 - [ ] **Persistent disk** mounted at `DATA_DIR` (Docker default `/data`), **writable by uid 1000** (`chown 1000:1000` for bind mounts / cloud disks). Holds `shop.db` and `backups/`. If it is not writable the app exits with a clear message in the log.
 - [ ] Environment variables:
-  - `ADMIN_PIN` (required; the app refuses to start in production if it is `1234` or shorter than 6 characters)
+  - `ADMIN_PIN` (required when `NODE_ENV=production`, which the Dockerfile sets: the container exits immediately if it is missing, `1234` or shorter than 6 characters; outside production the default `1234` is accepted for local trials only)
   - `BOARD_NAME`, `BOARD_KEY` (recommended if internet-reachable), `TZ`
   - `TRUST_PROXY=1` **if (and only if) a reverse proxy sits in front** (see section 3)
   - `NODE_ENV=production` (set in the Dockerfile), `PORT`, `DATA_DIR`
 - [ ] **TLS in front of the app** (reverse proxy / load balancer). The app speaks plain HTTP; the PIN travels in a request header on every update.
 - [ ] **Exactly one instance.** SQLite file; do not scale horizontally.
-- [ ] Restart policy `always` / `unless-stopped`, so the app comes back after a host reboot.
+- [ ] Restart policy `always` / `unless-stopped` (**required**): the app deliberately exits with code 1 on startup failures (port in use, unwritable data folder, weak PIN in production) and on any unexpected internal error, so that it comes back in a clean state.
 - [ ] Health check: `GET /healthz` returns `ok` (HTTP 200) when the database is readable, 503 otherwise. The Dockerfile has a HEALTHCHECK.
 - [ ] Leave `SEED` unset in production (it only loads demo data into an empty database).
 
@@ -24,14 +24,25 @@ Node 22.13+ app, **no npm dependencies**, data in one SQLite file. Features and 
 The TV gets instant updates over Server-Sent Events at `GET /api/stream` (long-lived response; the server sends a keep-alive every 25 s and the header `X-Accel-Buffering: no`).
 
 - nginx: `proxy_buffering off; proxy_read_timeout 1h;` for that path (the header above already disables buffering for nginx).
-- Pass `X-Forwarded-For` and set `TRUST_PROXY=1`.
-- If SSE is blocked, the board still works: it polls every 30 s and shows "Reconnecting".
+- Pass `X-Forwarded-For` **appended** (not replaced by a client value) and set `TRUST_PROXY=1`. The app uses the **last** entry, which is the address your proxy saw. Example nginx location:
+  ```nginx
+  location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off;          # required for /api/stream (instant TV updates)
+    proxy_read_timeout 1h;
+  }
+  ```
+  If several proxies sit in front, make the outermost one set `X-Forwarded-For $remote_addr` and keep `TRUST_PROXY=1` only if the last hop is the one you trust.
+- If SSE is blocked or buffered, the board still works: it polls every 30 s and its status pill turns amber and reads **"Updates delayed"** ("Reconnecting" means the server itself is unreachable).
 - Max 200 live connections in total, 40 per client IP (over that: HTTP 503).
 
 ## 3. Security
 
 Built in:
-- PIN checked in constant time; **5 wrong PINs from one client IP locks that IP out for 60 s** (HTTP 429). **Without `TRUST_PROXY=1` behind a proxy, every user appears to come from the proxy's IP, so one person's typos can lock out everyone.** With it set, the first `X-Forwarded-For` entry is trusted, so the proxy must overwrite that header rather than append to a client-supplied one.
+- PIN checked in constant time; **5 wrong PINs from one client IP locks that IP out for 60 s** (HTTP 429). **Without `TRUST_PROXY=1` behind a proxy, every user appears to come from the proxy's IP, so one person's typos can lock out everyone.** With it set, the **last** `X-Forwarded-For` entry (the one your proxy appended) is used; client-supplied earlier entries are ignored. The lockout clears 60 s after it starts and the counter then starts from zero.
 - The public board endpoint returns only what the TV displays (never `notes` or `jobsite`). `/api/orders`, the CSV export and all writes need the PIN.
 - Strict input validation (types, lengths, ranges, dates, stages), 64 KB request limit, parameterized SQL, all page content inserted as text (no HTML injection), CSV export neutralizes spreadsheet formulas, security headers (CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`).
 - Errors are logged to stdout/stderr with timestamps; clients only see generic messages.
@@ -39,22 +50,23 @@ Built in:
 Not built in (decide whether this matters for your environment):
 - One shared PIN; no per-person accounts and no history of who changed what.
 - The PIN is kept in the browser's localStorage on each tablet after sign-in ("Tools → Sign out" removes it).
-- `BOARD_KEY` travels in the TV's URL query string (it is a viewing key, not a strong secret). Without a `BOARD_KEY`, anyone who can reach `/` can read job numbers, assemblies, crews, due dates and hours.
+- `BOARD_KEY` travels in the TV's URL query string (it is a viewing key, not a strong secret), and the update page (PIN holders) can see it so its "Open TV view" link works. Without a `BOARD_KEY`, anyone who can reach `/` can read job numbers, assemblies, crews, due dates and hours.
 - Recommended: restrict the site to the company network/VPN, or put it behind your SSO/proxy auth.
 
 ## 4. Backups and recovery
 
 - Hourly refresh of `DATA_DIR/backups/shop-YYYY-MM-DD.db` (date in the server's `TZ`, so set `TZ`); newest 14 days kept; written to a temp file and renamed so a partial backup never replaces a good one.
 - These sit on the same disk as the database. Also snapshot the volume or copy the folder off-box.
-- Restore: stop the app, copy a backup over `DATA_DIR/shop.db` (remove `shop.db-wal` / `shop.db-shm` if present), start the app.
+- Restore: stop the app, **first copy the current `shop.db` and the `backups/` folder aside**, copy the chosen backup over `DATA_DIR/shop.db` (remove `shop.db-wal` / `shop.db-shm` if present), start the app. The app does not overwrite today's backup at startup, but it does at the next hourly refresh, so keep your aside-copy until you are satisfied.
 - CSV export: "Tools → Download CSV" on `/admin`.
-- Upgrades: the app adds any new database columns automatically at startup (an older `shop.db` keeps working). Take a backup before upgrading anyway.
+- Upgrades: the app adds any new database columns automatically at startup and repairs older rows (NULL values, historic shipped jobs). Take a backup before upgrading anyway.
+- `STAGES` changes: renaming or removing stages on a database that already holds jobs leaves those jobs in an "⚠ Unknown stage" column on the TV (and a warning in the log) until someone moves them. Decide the stage list before go-live.
 
 ## 5. Operations
 
 - Logs: stdout/stderr (`docker logs`). Look for `ERROR` and `WARN wrong PIN from <ip>`.
-- Shutdown: handles SIGTERM, closes connections and the database, exits 0.
-- Unhandled errors are logged and the process keeps running; a crash loop would show in the container restart count.
+- Shutdown: handles SIGTERM, closes connections (including open live streams) and the database, exits 0 within about a second.
+- Request errors are logged and answered with HTTP 500. An unexpected internal error or a startup failure logs the reason and exits with code 1 (the restart policy brings the app back); a crash loop would show in the container restart count.
 
 ## 6. TV setup
 
@@ -75,4 +87,4 @@ Mini PC on HDMI; Chrome/Edge in full screen (F11) / kiosk on `https://HOST/?key=
 
 ## 8. Known limits (v1)
 
-Single shared PIN, single site, no inventory/BOM, no Revit/BIM integration, no email/SMS alerts, no change history. Tested with a dozen automated API tests plus manual browser walkthroughs; no load testing beyond roughly 100 simultaneous jobs on screen.
+Single shared PIN, single site, no inventory/BOM, no Revit/BIM integration, no email/SMS alerts, no change history. Tested with 15 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.

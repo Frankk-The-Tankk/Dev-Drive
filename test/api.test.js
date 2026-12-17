@@ -14,11 +14,13 @@ let proc, base, dir, port;
 const call = (p, { method = 'GET', pin = PIN, body, headers = {} } = {}) =>
   fetch(base + p, { method, headers: { ...(pin ? { 'x-admin-pin': pin } : {}), 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 const json = async r => r.json();
-const mk = (o = {}) => call('/api/orders', { method: 'POST', body: { job: 'ATL1', wo: 'FAB-1', item: 'Rack', qty: 10, ...o } });
+let seq = 0;
+const mk = (o = {}) => call('/api/orders', { method: 'POST', body: { job: 'ATL1', wo: 'FAB-T' + (++seq), item: 'Rack', qty: 10, ...o } });
+const dirs = [];
 
 async function freePort() { return new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); }); }
 async function start(env = {}) {
-  dir = env.DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'shopboard-'));
+  dir = env.DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'shopboard-')); dirs.push(dir);
   port = await freePort(); base = `http://127.0.0.1:${port}`;
   proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, '..', 'server.js')],
     { env: { ...process.env, PORT: port, DATA_DIR: dir, ADMIN_PIN: PIN, ...env }, stdio: 'pipe' });
@@ -27,7 +29,7 @@ async function start(env = {}) {
   throw new Error('server did not start: ' + proc.log);
 }
 before(() => start());
-after(() => { proc.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { proc.kill('SIGKILL'); dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })); });
 
 test('health and static pages', async () => {
   assert.equal(await (await call('/healthz', { pin: null })).text(), 'ok');
@@ -57,6 +59,12 @@ test('create / validate / update / delete', async () => {
   assert.equal((await mk({ due: '2026-02-30' })).status, 400);
   assert.equal((await mk({ item: { a: 1 } })).status, 400);
   assert.equal((await mk({ stage: 'Nope' })).status, 400);
+  assert.equal((await mk({ qty: true })).status, 400);
+  assert.equal((await mk({ qty: '0x10' })).status, 400);
+  assert.equal((await mk({ hold: 'maybe' })).status, 400);
+  assert.equal((await call(`/api/orders/${o.id}`, { method: 'PATCH', body: { qty_done: '  ' } })).status, 400, 'blank must not reset progress to 0');
+  const dup = await mk({ wo: o.wo.toLowerCase() }); assert.equal(dup.status, 400, 'work order numbers are unique (case-insensitive)');
+  assert.equal((await call(`/api/orders/${o.id}`, { method: 'PATCH', body: { wo: o.wo } })).status, 200, 'keeping its own WO is fine');
   assert.equal((await call('/api/orders', { method: 'POST', body: null })).status, 400);
   assert.equal((await call('/api/orders', { method: 'POST', body: [] })).status, 400);
   assert.equal((await call(`/api/orders/${o.id}`, { method: 'PATCH', body: {} })).status, 400);
@@ -69,8 +77,12 @@ test('create / validate / update / delete', async () => {
 });
 
 test('oversized and invalid JSON bodies', async () => {
-  const big = await call('/api/orders', { method: 'POST', body: { job: 'x'.repeat(200000), item: 'y' } }).catch(e => e);
-  assert.ok(big.status === 413 || big instanceof Error);
+  const status = await new Promise(res => {
+    const body = JSON.stringify({ job: 'x'.repeat(200000), item: 'y' });
+    const s = net.connect(port, '127.0.0.1', () => s.write(`POST /api/orders HTTP/1.1\r\nHost: x\r\nx-admin-pin: ${PIN}\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`));
+    let out = ''; s.on('data', d => out += d); s.on('close', () => res(out.split(' ')[1])); s.on('error', () => res('error')); setTimeout(() => res(out.split(' ')[1] || 'timeout'), 3000);
+  });
+  assert.equal(status, '413');
   const r = await fetch(base + '/api/orders', { method: 'POST', headers: { 'x-admin-pin': PIN }, body: '{nope' });
   assert.equal(r.status, 400);
   assert.equal((await call('/healthz', { pin: null })).status, 200);
@@ -132,11 +144,20 @@ test('upgrades an old database in place (adds missing columns)', async () => {
   old.exec('DROP TABLE orders');
   old.exec("CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT NOT NULL, item TEXT NOT NULL, qty INTEGER, qty_done INTEGER, stage TEXT NOT NULL, due TEXT, priority INTEGER, next_step TEXT, notes TEXT, updated_at TEXT NOT NULL, shipped_at TEXT)");
   old.prepare("INSERT INTO orders (job,item,qty,qty_done,stage,updated_at) VALUES ('OLD1','Legacy',3,1,'QC','2025-01-01')").run();
+  old.prepare("INSERT INTO orders (job,item,stage,updated_at) VALUES ('OLD2','Nulls','Fabrication','2025-01-01')").run();       // NULL qty/due/priority...
+  old.prepare("INSERT INTO orders (job,item,qty,qty_done,stage,updated_at) VALUES ('OLDSHIP','Done',2,2,'Shipped','2025-01-01T00:00:00.000Z')").run();
   old.close();
   await start({ DATA_DIR: dir });
   const o = (await json(await call('/api/orders'))).orders.find(x => x.job === 'OLD1');
   assert.ok(o); assert.equal(o.wo, ''); assert.equal(o.hold, 0);
   assert.equal((await mk()).status, 201);
+  const n = (await json(await call('/api/orders'))).orders.find(x => x.job === 'OLD2');
+  assert.equal(n.qty, 1); assert.equal(n.priority, 0);
+  const p = await json(await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { crew: 'A' } }));
+  assert.equal(typeof p.qty, 'number'); assert.equal(typeof p.priority, 'number'); assert.equal(typeof p.qty_done, 'number');
+  const board = await json(await call('/api/board', { pin: null }));
+  assert.ok(!board.orders.some(x => x.job === 'OLDSHIP'), 'historic shipped jobs do not clog the TV');
+  assert.equal(board.orders[0].job !== 'OLD2' || board.orders[0].priority === 0, true);
 });
 
 test('writes a backup file and shuts down cleanly on SIGTERM', async () => {
@@ -145,11 +166,49 @@ test('writes a backup file and shuts down cleanly on SIGTERM', async () => {
   assert.equal(code, 0);
 });
 
+test('behind a proxy: forged leading X-Forwarded-For cannot dodge the lockout', async () => {
+  await stop(); await start({ TRUST_PROXY: '1' });
+  let last;
+  for (let i = 0; i < 6; i++) last = await call('/api/orders', { pin: 'bad' + i, headers: { 'x-forwarded-for': `9.9.9.${i}, 10.0.0.7` } });
+  assert.equal(last.status, 429, 'same proxy-seen address => same bucket');
+  const other = await call('/api/orders', { headers: { 'x-forwarded-for': '1.2.3.4, 10.0.0.8' } });
+  assert.equal(other.status, 200, 'a different real client is unaffected');
+});
+
+test('shutdown is prompt with open live connections; backup is a valid database', async () => {
+  await stop(); await start();
+  await mk({ wo: 'FAB-BK' });
+  const ac = new AbortController(); const r = await fetch(base + '/api/stream', { signal: ac.signal }); assert.equal(r.status, 200);
+  const keep = net.connect(port, '127.0.0.1'); await new Promise(res => keep.on('connect', res));
+  const t0 = Date.now();
+  const code = await new Promise(res => { proc.on('exit', c => res(c)); proc.kill('SIGTERM'); });
+  assert.equal(code, 0); assert.ok(Date.now() - t0 < 2500, 'exited in ' + (Date.now() - t0) + 'ms');
+  keep.destroy(); ac.abort();
+  const { DatabaseSync } = require('node:sqlite');
+  const f = fs.readdirSync(path.join(dir, 'backups')).find(n => n.endsWith('.db'));
+  // the startup backup ran before FAB-BK existed; just prove it opens and has the schema
+  const b = new DatabaseSync(path.join(dir, 'backups', f)); assert.ok(b.prepare('SELECT COUNT(*) n FROM orders').get().n >= 0); b.close();
+});
+
+test('a second instance on the same port fails loudly (exit 1)', async () => {
+  await start();
+  const code = await new Promise(res => { const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT: port, DATA_DIR: (dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'sb2-'))), dirs[dirs.length - 1]), ADMIN_PIN: PIN } }); p.on('exit', res); });
+  assert.equal(code, 1);
+});
+
 test('production refuses weak or default PIN', async () => {
   for (const pin of ['1234', 'abc']) {
-    const r = await new Promise(res => { const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, NODE_ENV: 'production', ADMIN_PIN: pin, DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'sb-')), PORT: '0' } }); p.on('exit', res); });
+    const r = await new Promise(res => { const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, NODE_ENV: 'production', ADMIN_PIN: pin, DATA_DIR: (dirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-'))), dirs[dirs.length - 1]), PORT: '0' } }); p.on('exit', res); });
     assert.equal(r, 1);
   }
 });
 
-function stop() { return new Promise(r => { if (proc.exitCode !== null) return r(); proc.on('exit', r); proc.kill('SIGTERM'); setTimeout(() => { proc.kill('SIGKILL'); r(); }, 3000); }); }
+function stop() {
+  const p = proc;
+  return new Promise(r => {
+    if (p.exitCode !== null || p.signalCode !== null) return r();
+    const kill = setTimeout(() => p.kill('SIGKILL'), 3000);
+    p.once('exit', () => { clearTimeout(kill); r(); });
+    p.kill('SIGTERM');
+  });
+}
