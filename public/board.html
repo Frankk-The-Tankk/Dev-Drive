@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Production Board</title>
+<style>
+:root{--bg:#0e1116;--panel:#171c24;--line:#262d38;--text:#f2f5f9;--mute:#8d99a8;
+ --accent:#f5b800; /* brand color: change here */
+ --ok:#2ecc71;--warn:#f5a623;--bad:#ff4d4f;--hold:#9b7bff;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;padding:1.2vw;gap:1vw}
+header{display:flex;align-items:center;gap:2vw}
+h1{margin:0;font-size:2.2vw;white-space:nowrap;letter-spacing:.05em;text-transform:uppercase}
+h1 small{display:block;font-size:.9vw;white-space:nowrap;color:var(--mute);letter-spacing:.15em}
+.live{font-size:1vw;padding:.3vw .8vw;border-radius:99px;background:#1d3a2a;color:var(--ok)}
+.live.off{background:#3a1d1d;color:var(--bad)}
+.live::before{content:"● "}
+.stats{display:flex;gap:1vw;margin-left:auto}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.5vw 1.4vw;text-align:center;min-width:9vw}
+.stat b{display:block;font-size:3vw;line-height:1.1}
+.stat span{font-size:.9vw;color:var(--mute);text-transform:uppercase;letter-spacing:.08em}
+.stat.bad b{color:var(--bad)}.stat.hold b{color:var(--hold)}.stat.ok b{color:var(--ok)}
+#clock{font-size:1.6vw;color:var(--mute);text-align:right;min-width:9vw}
+main{flex:1;display:grid;gap:.7vw;min-height:0}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;display:flex;flex-direction:column;min-width:0;min-height:0}
+.col h2{margin:0;padding:.7vw .8vw;font-size:1.05vw;gap:.4vw;min-height:3.4vw;align-items:flex-start;text-transform:uppercase;letter-spacing:.05em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between}
+.col h2 em{font-style:normal;color:var(--mute)}
+.cards{padding:.5vw;display:flex;flex-direction:column;gap:.5vw;overflow:hidden;flex:1}
+.card{background:#1f2631;border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.7vw .8vw}
+.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.7}
+.card .top{display:flex;justify-content:space-between;gap:.4vw;font-size:1.7vw;font-weight:800;align-items:baseline}
+.card .wo{display:block;font-size:1vw;color:var(--mute);font-weight:600;white-space:nowrap}
+.card .top .rush{flex-shrink:0;color:var(--bad);font-size:.85vw;border:1px solid var(--bad);border-radius:.3vw;padding:0 .3vw;align-self:center}
+.card .item{font-size:1.3vw;margin:.2vw 0;line-height:1.15}
+.card .meta{font-size:1vw;color:#b4bfcd;display:flex;justify-content:space-between;gap:.5vw;flex-wrap:wrap}
+.card .qty{font-size:1.2vw;font-weight:700;color:var(--text)}
+.bar{height:.6vw;background:#10141a;border-radius:9px;margin:.3vw 0;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.card .next{font-size:1vw;color:#e3e9f1;margin-top:.2vw;line-height:1.2}
+.more{color:var(--mute);text-align:center;font-size:.9vw}
+.legend{display:flex;gap:1.5vw;font-size:.85vw;color:var(--mute)}
+.legend span::before{content:"";display:inline-block;width:.8vw;height:.8vw;border-radius:2px;margin-right:.4vw;background:var(--c);vertical-align:middle}
+</style></head><body>
+<header>
+  <h1><span id="name">Production Board</span><small>Prefabrication • Production dashboard</small></h1>
+  <div class="live off" id="live">Connecting</div>
+  <div class="stats" id="stats"></div>
+  <div id="clock"></div>
+</header>
+<main id="cols"></main>
+<div class="legend">
+  <span style="--c:var(--ok)">On schedule</span><span style="--c:var(--warn)">Approaching deadline</span>
+  <span style="--c:var(--bad)">Behind schedule</span><span style="--c:var(--hold)">On hold / awaiting material</span>
+</div>
+<script>
+const P=new URLSearchParams(location.search), KEY=P.get('key')||'';
+const MAX=+P.get('cards')||6;
+const qs=KEY?'?key='+encodeURIComponent(KEY):'';
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+function days(due){if(!due)return 99;const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(due+'T00:00:00')-t)/864e5)}
+function status(o,last){if(o.stage===last)return'done';if(o.hold)return'hold';const d=days(o.due);return d<0?'bad':d<=2?'warn':''}
+let last='';
+function render(data){
+  const {stages,orders}=data; last=stages[stages.length-1];
+  $('name').textContent=data.name||'Production Board';
+  document.title=(data.name||'Production')+' Board';
+  const active=orders.filter(o=>o.stage!==last);
+  const fab=active.filter(o=>o.stage==='Fabrication').length;
+  const ready=active.filter(o=>o.stage===stages[stages.length-2]).length;
+  const behind=active.filter(o=>!o.hold&&days(o.due)<0).length;
+  const hold=active.filter(o=>o.hold).length;
+  const S=[['Active',active.length,''],['In fabrication',fab,''],['Ready to ship',ready,'ok'],['Behind',behind,behind?'bad':''],['On hold',hold,hold?'hold':'']];
+  $('stats').replaceChildren(...S.map(([l,n,c])=>{const d=el('div','stat '+c);d.append(el('b','',n),el('span','',l));return d}));
+  const main=$('cols');main.style.gridTemplateColumns=`repeat(${stages.length},1fr)`;
+  main.replaceChildren(...stages.map(st=>{
+    const list=orders.filter(o=>o.stage===st);
+    const col=el('section','col');const h=el('h2','',st);h.append(el('em','',list.length));col.append(h);
+    const cards=el('div','cards');
+    list.slice(0,MAX).forEach(o=>{
+      const c=el('div','card '+status(o,last));
+      const top=el('div','top');const jt=el('span','',o.job);if(o.wo)jt.append(el('span','wo',o.wo.replace(/-/g,'\u2011')));top.append(jt);if(o.priority)top.append(el('span','rush','RUSH'));
+      c.append(top,el('div','item',o.item));
+      if(st!==last&&o.qty>0){const b=el('div','bar');const i=el('i');i.style.width=Math.min(100,100*o.qty_done/o.qty)+'%';b.append(i);c.append(b)}
+      const m=el('div','meta');m.append(el('span','qty',o.qty_done+' / '+o.qty),el('span','',o.due?'Due '+o.due.slice(5):''));c.append(m);if(o.crew)c.append(el('div','meta',o.crew));
+      if(o.hold)c.append(el('div','next','⏸ ON HOLD'+(o.next_step?' — '+o.next_step:'')));
+      else if(o.next_step&&st!==last)c.append(el('div','next','Next: '+o.next_step));
+      cards.append(c)});
+    if(list.length>MAX)cards.append(el('div','more','+'+(list.length-MAX)+' more'));
+    col.append(cards);return col}));
+}
+async function load(){
+  try{const r=await fetch('/api/board'+qs,{cache:'no-store'});if(!r.ok)throw 0;render(await r.json());setLive(true)}catch{setLive(false)}
+}
+function setLive(on){const l=$('live');l.textContent=on?'Live':'Reconnecting';l.className='live'+(on?'':' off')}
+function connect(){
+  const es=new EventSource('/api/stream'+qs);
+  es.onmessage=load;es.onopen=load;es.onerror=()=>setLive(false);
+}
+setInterval(load,30000);          // safety net if the live stream drops
+setInterval(()=>{$('clock').textContent=new Date().toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})},1000);
+setInterval(()=>location.reload(),6*3600e3); // pick up new deployments
+load();connect();
+</script></body></html>

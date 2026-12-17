@@ -14,6 +14,10 @@ const BOARD_KEY = process.env.BOARD_KEY || '';     // optional: require ?key=...
 const STAGES = (process.env.STAGES || 'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped').split(',').map(s => s.trim());
 const DONE = STAGES[STAGES.length - 1];
 
+if (process.env.NODE_ENV === 'production' && ADMIN_PIN === '1234') {
+  console.error('Refusing to start: set a real ADMIN_PIN environment variable.');
+  process.exit(1);
+}
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(path.join(DATA_DIR, 'shop.db'));
 db.exec(`
@@ -56,6 +60,19 @@ function clean(body, partial) {
   if (!partial && !o.stage) o.stage = STAGES[0];
   return o;
 }
+
+// Nightly backup: consistent copy of the DB into DATA_DIR/backups, keeping the newest 14.
+function backup() {
+  try {
+    const dir = path.join(DATA_DIR, 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, `shop-${new Date().toISOString().slice(0, 10)}.db`);
+    if (!fs.existsSync(f)) db.exec(`VACUUM INTO '${f.replace(/'/g, "''")}'`);
+    fs.readdirSync(dir).filter(n => n.endsWith('.db')).sort().slice(0, -14).forEach(n => fs.unlinkSync(path.join(dir, n)));
+  } catch (e) { console.error('backup failed:', e.message); }
+}
+backup();
+setInterval(backup, 6 * 3600e3).unref();
 
 const clients = new Set();
 const broadcast = () => { for (const r of clients) r.write('data: changed\n\n'); };
@@ -138,6 +155,11 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) {
       if (!eq(String(req.headers['x-admin-pin'] || ''), ADMIN_PIN)) return send(res, 401, { error: 'Wrong PIN' });
       if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.all() });
+      if (p === '/api/export.csv') {
+        const rows = q.all(), cols = Object.keys(rows[0] || { id: 0 });
+        const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        return send(res, 200, [cols.join(','), ...rows.map(r => cols.map(c => cell(r[c])).join(','))].join('\n'), 'text/csv');
+      }
       if (p === '/api/orders' && req.method === 'POST') return send(res, 201, insert(clean(await readBody(req), false)));
       const m = p.match(/^\/api\/orders\/(\d+)$/);
       if (m && req.method === 'PATCH') {
