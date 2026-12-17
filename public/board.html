@@ -61,15 +61,17 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
 <div id="banner"></div>
 <main id="cols"></main>
 <div class="legend">
-  <span style="--c:var(--ok)">On schedule</span><span style="--c:var(--prod)">In production</span><span style="--c:var(--warn)">Due within 2 days</span>
+  <span style="--c:var(--ok)">On schedule</span><span style="--c:var(--prod)">In production</span><span style="--c:var(--warn)" id="legend-soon">Due within 2 days</span>
   <span style="--c:var(--bad)">Overdue</span><span style="--c:var(--hold)">On hold / awaiting material</span>
 </div>
 <div id="msg"></div>
 <script>
 const P = new URLSearchParams(location.search), KEY = P.get('key') || '';
 const qs = KEY ? '?key=' + encodeURIComponent(KEY) : '';
-const PRODUCTION = ['Cutting & Prep', 'Fabrication'];   // stages shown blue (in production) when on schedule
-const PAGE_MS = (+P.get('page') || 10) * 1000;          // seconds each page of a long column is shown
+let PRODUCTION = ['Cutting & Prep', 'Fabrication'];     // stages shown cyan (in production) when on schedule; the server sends the real list
+let DUE_SOON = 2;                                       // days before the due date a card turns amber
+const PAGE_OVERRIDE = +P.get('page') || 0;              // ?page=15 on the TV address overrides the saved setting
+let PAGE_S = 10;                                        // seconds each page of a long column is shown
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 
@@ -90,7 +92,7 @@ function status(o, last) {
   const d = days(o.due);
   if (o.hold) return 'hold';
   if (d !== null && d < 0) return 'bad';
-  if (d !== null && d <= 2) return 'warn';
+  if (d !== null && d <= DUE_SOON) return 'warn';
   return PRODUCTION.includes(o.stage) ? 'prod' : '';
 }
 
@@ -126,6 +128,8 @@ function card(o, last) {
 
 function render() {
   if (!DATA) return;
+  PRODUCTION = DATA.production || PRODUCTION; DUE_SOON = DATA.dueSoonDays ?? 2; PAGE_S = DATA.pageSeconds || 10;
+  $('legend-soon').textContent = DUE_SOON === 0 ? 'Due today' : 'Due within ' + DUE_SOON + ' day' + (DUE_SOON === 1 ? '' : 's');
   const known = DATA.stages, last = known[known.length - 1];
   const orders = DATA.orders;
   const stray = orders.filter(o => !known.includes(o.stage));
@@ -224,7 +228,7 @@ function tryReload() {   // only reload if the server can actually serve the pag
 
 setInterval(load, 30000);                         // safety net if the live stream drops
 setInterval(tickClock, 1000);
-setInterval(() => { tick++; showPages(); }, PAGE_MS);
+setTimeout(function rotate() { tick++; showPages(); setTimeout(rotate, (PAGE_OVERRIDE || PAGE_S) * 1000); }, (PAGE_OVERRIDE || PAGE_S) * 1000);
 setInterval(updateLive, 5000);
 setInterval(tryReload, 6 * 3600e3);               // pick up new versions, recover from any leaks
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 250); });

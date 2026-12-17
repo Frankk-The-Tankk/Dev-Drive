@@ -33,7 +33,11 @@ form.show{display:block}
 label{font-size:13px;color:var(--mute);display:block;margin-bottom:2px}
 label.chk{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--text);margin:8px 0}
 label.chk input{width:auto;min-height:0}
-#err,#msg{color:var(--bad);min-height:1.3em;margin:6px 0}
+#err,#msg,#s_err,#p_err{color:var(--bad);min-height:1.3em;margin:6px 0}
+#settingsform{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;display:none;scroll-margin-top:90px}
+#settingsform.show{display:block}
+#settingsform h4{margin:14px 0 4px}
+.srow{display:flex;gap:10px;align-items:center;margin:6px 0}.srow .n{width:1.6em;color:var(--mute);text-align:right}.srow input[type=text]{flex:1}.srow label.chk{margin:0;white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:10px;z-index:20;display:none;max-width:90vw}
 #toast.err{background:var(--bad)}
 #net{display:none;background:#fff3cd;color:#664d03;padding:8px 14px;text-align:center;font-weight:600}
@@ -66,7 +70,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <div id="net">Can't reach the server – retrying…</div>
 <div class="wrap">
   <details id="menu" style="display:none"><summary>Tools</summary>
-    <div class="row" style="margin-top:8px"><button class="sec" id="labelall">Print labels (jobs shown below)</button><button class="sec" id="csv">Download CSV</button>
+    <div class="row" style="margin-top:8px"><button class="sec" id="settingsbtn">Settings</button><button class="sec" id="labelall">Print labels (jobs shown below)</button><button class="sec" id="csv">Download CSV</button>
     <a id="tvlink" href="/" target="_blank"><button class="sec" type="button">Open TV view</button></a><button class="sec" id="out">Sign out</button></div></details>
   <details><summary>How to use this page</summary><ol>
     <li>Find the job (search by job number, work order or crew).</li>
@@ -78,6 +82,30 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <div id="err" role="alert"></div>
     <div class="row"><button type="submit" id="save">Save</button><button type="button" class="sec" id="cancel">Cancel</button>
       <button type="button" class="del" id="delete" style="margin-left:auto">Delete order</button></div></form>
+  <form id="settingsform" novalidate>
+    <h3>Settings</h3>
+    <div class="grid">
+      <div><label for="s_name">Company / board name (shown on the TV)</label><input id="s_name" maxlength="60"></div>
+      <div><label for="s_page">TV: seconds per page when a column is full</label><input id="s_page" type="number" min="3" max="120" step="1"></div>
+      <div><label for="s_soon">Turn cards amber this many days before due</label><input id="s_soon" type="number" min="0" max="14" step="1"></div>
+      <div><label for="s_ship">Keep shipped jobs on the TV for (hours)</label><input id="s_ship" type="number" min="1" max="720" step="1"></div>
+    </div>
+    <h4>Stages, in workflow order</h4>
+    <p class="sub">Renaming a stage renames it on every job. Tick the stages where work is actively being done: those cards show cyan on the TV. Adding or removing stages is done by IT.</p>
+    <div id="s_stages"></div>
+    <div id="s_err" role="alert"></div>
+    <div class="row" style="margin-top:8px"><button type="submit" id="s_save">Save settings</button><button type="button" class="sec" id="s_close">Close</button></div>
+    <hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
+    <h4>Change the shop PIN</h4>
+    <p class="sub">Everyone signed in on another tablet will be asked to sign in again with the new PIN. 6 or more characters.</p>
+    <div class="grid"><div><label for="p_new">New PIN</label><input id="p_new" type="password" autocomplete="new-password"></div>
+      <div><label for="p_new2">Type it again</label><input id="p_new2" type="password" autocomplete="new-password"></div></div>
+    <div id="p_err" role="alert"></div>
+    <div class="row"><button type="button" id="p_save">Change PIN</button></div>
+    <hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
+    <h4>System</h4><div id="s_info" class="sub"></div>
+    <p class="sub">The web address, HTTPS, the data disk, backups and the TV access key are controlled by IT.</p>
+  </form>
   <label class="chk"><input type="checkbox" id="showdone"> Show shipped orders</label>
   <div id="list"></div>
 </div></div>
@@ -150,7 +178,7 @@ function draw() {
     r.append(el('span', 'pill', (o.hold ? 'HOLD · ' : '') + o.stage)); c.append(r);
     const b = el('div', 'row'); b.style.marginTop = '8px';
     const back = el('button', 'sec', '◀ Back'); back.disabled = i <= 0; back.onclick = () => patch(o.id, { stage: STAGES[i - 1] }, back);
-    const adv = el('button', '', i < STAGES.length - 1 ? 'Advance ▶ ' + STAGES[i + 1] : 'Shipped'); adv.disabled = i < 0 || i >= STAGES.length - 1 || BUSY; adv.onclick = () => patch(o.id, { stage: STAGES[i + 1] }, adv);
+    const adv = el('button', '', i < STAGES.length - 1 ? 'Advance ▶ ' + STAGES[i + 1] : 'Shipped'); adv.disabled = i < 0 || i >= STAGES.length - 1; adv.onclick = () => patch(o.id, { stage: STAGES[i + 1] }, adv);
     const hold = el('button', 'sec', o.hold ? 'Release hold' : 'Put on hold'); hold.disabled = o.stage === last; hold.onclick = () => patch(o.id, { hold: o.hold ? 0 : 1 }, hold);
     const ed = el('button', 'sec', 'Edit'); ed.onclick = () => openForm(o);
     const lb = el('button', 'sec', 'Label'); lb.onclick = () => printLabels([o]);
@@ -167,6 +195,7 @@ async function patch(id, body, btn) {
 }
 
 function openForm(o) {
+  $('settingsform').classList.remove('show');
   EDIT = o || null; const g = $('form').querySelector('.grid'); g.replaceChildren(); $('err').textContent = '';
   $('ftitle').textContent = o ? 'Edit ' + (o.wo || o.job) : 'New work order';
   $('delete').style.display = o ? '' : 'none';
@@ -209,6 +238,47 @@ $('out').onclick = () => signOut('');
 $('csv').onclick = async () => {
   try { const r = await api('export.csv', 'GET', undefined, true); const u = URL.createObjectURL(await r.blob()); const a = el('a'); a.href = u; a.download = 'shop-orders.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
   catch (e) { toast(e.message, true); }
+};
+
+// ---- Settings ----
+async function openSettings() {
+  $('form').classList.remove('show');
+  let g; try { g = await api('settings'); } catch (e) { toast(e.message, true); return; }
+  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays; $('s_ship').value = g.shippedHours;
+  const box = $('s_stages'); box.replaceChildren();
+  g.stages.forEach((st, i) => {
+    const last = i === g.stages.length - 1, r = el('div', 'srow');
+    const n = el('span', 'n', String(i + 1)), inp = el('input'); inp.type = 'text'; inp.maxLength = 30; inp.value = st; inp.id = 's_st' + i; inp.setAttribute('aria-label', 'Stage ' + (i + 1) + ' name');
+    r.append(n, inp);
+    if (!last) { const l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.id = 's_pr' + i; c.checked = g.production.includes(i); l.append(c, document.createTextNode(' In production')); r.append(l); }
+    else r.append(el('span', 'sub', 'Final stage: jobs here count as shipped'));
+    box.append(r);
+  });
+  const i = g.info, when = i.lastBackup ? new Date(i.lastBackup).toLocaleString() : 'none yet';
+  $('s_info').replaceChildren(...[`Jobs in the database: ${i.orders}`, `Last backup: ${when}`, `Screens connected right now (TVs and tablets): ${i.screens}`,
+    `TV address protected by an access key: ${i.boardKeySet ? 'yes' : 'no'}`, `PIN changed on this page: ${i.pinChangedHere ? 'yes' : 'no (still the one IT set)'}`].map(t => el('div', '', t)));
+  $('s_err').textContent = ''; $('p_err').textContent = ''; $('p_new').value = ''; $('p_new2').value = '';
+  $('settingsform').classList.add('show'); $('settingsform').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('settingsbtn').onclick = openSettings;
+$('s_close').onclick = () => $('settingsform').classList.remove('show');
+$('settingsform').onsubmit = async e => {
+  e.preventDefault(); if (BUSY) return; $('s_err').textContent = '';
+  const stages = [], production = [];
+  document.querySelectorAll('#s_stages .srow').forEach((r, i) => { stages.push(r.querySelector('input[type=text]').value); const c = r.querySelector('input[type=checkbox]'); if (c && c.checked) production.push(i); });
+  BUSY = true; $('s_save').disabled = true;
+  try {
+    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, shippedHours: $('s_ship').value, stages, production });
+    toast('Settings saved'); await load(); await openSettings();
+  } catch (x) { $('s_err').textContent = x.message; }
+  finally { BUSY = false; $('s_save').disabled = false; }
+};
+$('p_save').onclick = async () => {
+  $('p_err').textContent = ''; const a = $('p_new').value, b = $('p_new2').value;
+  if (a.length < 6) { $('p_err').textContent = 'The PIN must be at least 6 characters.'; return; }
+  if (a !== b) { $('p_err').textContent = 'The two PINs do not match.'; return; }
+  try { await api('settings/pin', 'POST', { pin: a }); PIN = a; localStorage.setItem('pin', a); $('p_new').value = ''; $('p_new2').value = ''; toast('PIN changed. Other tablets will ask for the new PIN.'); await openSettings(); }
+  catch (x) { $('p_err').textContent = x.message; }
 };
 
 // ---- QR labels (4 x 3 in); scanning opens this page on that work order ----

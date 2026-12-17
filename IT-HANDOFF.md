@@ -12,6 +12,7 @@ Node 22.13+ app, **no npm dependencies**, data in one SQLite file. Features and 
   - `ADMIN_PIN` (required when `NODE_ENV=production`, which the Dockerfile sets: the container exits immediately if it is missing, `1234` or shorter than 6 characters; outside production the default `1234` is accepted for local trials only)
   - `BOARD_NAME`, `BOARD_KEY` (recommended if internet-reachable), `TZ`
   - `TRUST_PROXY=1` **if (and only if) a reverse proxy sits in front** (see section 3)
+  - `RESET_ADMIN_PIN=1` only for recovery (see section 4)
   - `NODE_ENV=production` (set in the Dockerfile), `PORT`, `DATA_DIR`
 - [ ] **TLS in front of the app** (reverse proxy / load balancer). The app speaks plain HTTP; the PIN travels in a request header on every update.
 - [ ] **Exactly one instance.** SQLite file; do not scale horizontally.
@@ -49,6 +50,7 @@ Built in:
 
 Not built in (decide whether this matters for your environment):
 - One shared PIN; no per-person accounts and no history of who changed what.
+- A PIN changed in the app is stored only as a salted scrypt hash and every change is logged (`admin PIN changed from <ip>`). Anyone who knows the current PIN can change it; there are no separate roles.
 - The PIN is kept in the browser's localStorage on each tablet after sign-in ("Tools → Sign out" removes it).
 - `BOARD_KEY` travels in the TV's URL query string (it is a viewing key, not a strong secret), and the update page (PIN holders) can see it so its "Open TV view" link works. Without a `BOARD_KEY`, anyone who can reach `/` can read job numbers, assemblies, crews, due dates and hours.
 - Recommended: restrict the site to the company network/VPN, or put it behind your SSO/proxy auth.
@@ -59,6 +61,8 @@ Not built in (decide whether this matters for your environment):
 - These sit on the same disk as the database. Also snapshot the volume or copy the folder off-box.
 - Restore: stop the app, **first copy the current `shop.db` and the `backups/` folder aside**, copy the chosen backup over `DATA_DIR/shop.db` (remove `shop.db-wal` / `shop.db-shm` if present), start the app. The app does not overwrite today's backup at startup, but it does at the next hourly refresh, so keep your aside-copy until you are satisfied.
 - CSV export: "Tools → Download CSV" on `/admin`.
+- **Settings screen data** (board name, stage names, in-production stages, timings, and the salted hash of a PIN changed in the app) lives in the same database, so it is in every backup and restore. Once saved, these override `BOARD_NAME`, `STAGES` and `ADMIN_PIN`; those variables only supply starting values.
+- **Forgotten PIN:** start the app once with `RESET_ADMIN_PIN=1` (log shows a WARN). That deletes the PIN saved in the app so `ADMIN_PIN` applies again. Remove the variable and restart. `ADMIN_PIN` must still be a strong value in production.
 - Upgrades: the app adds any new database columns automatically at startup and repairs older rows (NULL values, historic shipped jobs). Take a backup before upgrading anyway.
 - `STAGES` changes: renaming or removing stages on a database that already holds jobs leaves those jobs in an "⚠ Unknown stage" column on the TV (and a warning in the log) until someone moves them. Decide the stage list before go-live.
 
@@ -83,8 +87,9 @@ Mini PC on HDMI; Chrome/Edge in full screen (F11) / kiosk on `https://HOST/?key=
 7. Unplug the TV's network for a minute and reconnect: it recovers on its own (red banner after 90 s offline).
 8. A backup file exists in `DATA_DIR/backups`.
 9. Print a label from `/admin` ("Label"), scan it with a tablet: it opens that work order.
-10. Run `npm test` from a checkout (Node 22.13+): all tests should pass.
+10. Open Tools → Settings on a tablet: rename a stage and change the board name; the TV updates within seconds and jobs stay in the renamed column. Change the PIN; a second tablet is asked to sign in again, and the new PIN still works after a container restart.
+11. Run `npm test` from a checkout (Node 22.13+): all tests should pass.
 
 ## 8. Known limits (v1)
 
-Single shared PIN, single site, no inventory/BOM, no Revit/BIM integration, no email/SMS alerts, no change history. Tested with 15 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.
+Single shared PIN, single site, no inventory/BOM, no Revit/BIM integration, no email/SMS alerts, no change history. Tested with 18 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.

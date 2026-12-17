@@ -214,3 +214,55 @@ function stop() {
     p.kill('SIGTERM');
   });
 }
+
+// ---- Settings screen API -----------------------------------------------------
+test('settings: read, validate, save; TV payload follows them', async () => {
+  await stop(); await start();
+  const g = await json(await call('/api/settings'));
+  assert.equal(g.name, 'Andrew Electric'); assert.equal(g.stages.length, 8); assert.deepEqual(g.production, [3, 4]);
+  assert.equal(g.dueSoonDays, 2); assert.equal(g.pageSeconds, 10); assert.equal(g.shippedHours, 24);
+  assert.equal(g.info.boardKeySet, false); assert.equal(typeof g.info.orders, 'number'); assert.ok(g.info.lastBackup);
+  assert.equal((await call('/api/settings', { pin: null })).status, 401, 'settings need the PIN');
+  for (const bad of [{}, { name: '' }, { name: 'x'.repeat(61) }, { dueSoonDays: 99 }, { dueSoonDays: 1.5 }, { pageSeconds: 1 }, { shippedHours: 0 },
+    { stages: ['a', 'b'] }, { stages: g.stages.map(() => 'same') }, { stages: g.stages.map((s, i) => i ? s : '  ') }, { production: [7] }, { production: [1, 1] }, { production: 'x' }])
+    assert.equal((await call('/api/settings', { method: 'PUT', body: bad })).status, 400, JSON.stringify(bad));
+  const r = await call('/api/settings', { method: 'PUT', body: { name: 'AE Prefab', dueSoonDays: '3', pageSeconds: 15, shippedHours: 48, production: [4] } });
+  assert.equal(r.status, 200);
+  const b = await json(await call('/api/board', { pin: null }));
+  assert.equal(b.name, 'AE Prefab'); assert.equal(b.dueSoonDays, 3); assert.equal(b.pageSeconds, 15); assert.deepEqual(b.production, ['Fabrication']);
+});
+
+test('settings: renaming stages moves every job, swaps work, and survives restart', async () => {
+  const a = await json(await mk({ stage: 'QC' })), c = await json(await mk({ stage: 'Fabrication' })), z = await json(await mk({ stage: 'Shipped' }));
+  const g = await json(await call('/api/settings'));
+  const names = g.stages.slice(); names[5] = 'Fabrication'; names[4] = 'QC';          // swap QC <-> Fabrication
+  names[7] = 'Delivered';
+  assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names } })).status, 200);
+  const o = (await json(await call('/api/orders'))).orders;
+  assert.equal(o.find(x => x.id === a.id).stage, 'Fabrication'); assert.equal(o.find(x => x.id === c.id).stage, 'QC');
+  assert.equal(o.find(x => x.id === z.id).stage, 'Delivered');
+  // "shipped" rules follow the renamed last stage
+  const n = await json(await mk({ qty: 3 })); const s = await json(await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Delivered' } }));
+  assert.ok(s.shipped_at); assert.equal(s.qty_done, 3);
+  assert.equal((await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Shipped' } })).status, 400, 'old name is gone');
+  await stop(); await start({ DATA_DIR: dir });
+  const g2 = await json(await call('/api/settings'));
+  assert.equal(g2.stages[7], 'Delivered'); assert.equal(g2.name, 'AE Prefab', 'settings persist across restarts');
+  assert.equal((await json(await call('/api/orders'))).orders.find(x => x.id === a.id).stage, 'Fabrication');
+});
+
+test('settings: PIN change, old PIN stops working, reset variable restores the env PIN', async () => {
+  assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: '1234' } })).status, 400);
+  assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: 'short' } })).status, 400);
+  assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: {} } })).status, 400);
+  assert.equal((await call('/api/settings/pin', { pin: null, method: 'POST', body: { pin: 'sneaky-pin-1' } })).status, 401);
+  assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: 'brand-new-pin-7' } })).status, 200);
+  assert.equal((await call('/api/orders', { pin: 'brand-new-pin-7' })).status, 200);
+  assert.equal((await call('/api/orders', { pin: PIN })).status, 401, 'the old PIN no longer works');
+  const raw = fs.readFileSync(path.join(dir, 'shop.db')).toString('latin1');
+  assert.ok(!raw.includes('brand-new-pin-7'), 'the PIN itself is never stored');
+  await stop(); await start({ DATA_DIR: dir });
+  assert.equal((await call('/api/orders', { pin: 'brand-new-pin-7' })).status, 200, 'new PIN survives restart');
+  await stop(); await start({ DATA_DIR: dir, RESET_ADMIN_PIN: '1' });
+  assert.equal((await call('/api/orders', { pin: PIN })).status, 200, 'RESET_ADMIN_PIN=1 brings back the ADMIN_PIN variable');
+});

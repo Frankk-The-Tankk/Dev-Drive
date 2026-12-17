@@ -23,13 +23,14 @@ const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 const BOARD_KEY = process.env.BOARD_KEY || '';
 const BOARD_NAME = process.env.BOARD_NAME || 'Andrew Electric';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // behind a reverse proxy: use X-Forwarded-For for client IPs
-const STAGES = (process.env.STAGES ||
+const ENV_STAGES = (process.env.STAGES ||
   'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped')
   .split(',').map(s => s.trim()).filter(Boolean);
-const DONE = STAGES[STAGES.length - 1];
+let STAGES = ENV_STAGES.slice();          // may be replaced by saved settings (renames) once the database is open
+let DONE = STAGES[STAGES.length - 1];
 const PROD = process.env.NODE_ENV === 'production';
 
-if (STAGES.length < 2) { log('error', 'STAGES needs at least two stages.'); process.exit(1); }
+if (ENV_STAGES.length < 2) { log('error', 'STAGES needs at least two stages.'); process.exit(1); }
 if (PROD && (ADMIN_PIN === '1234' || ADMIN_PIN.length < 6)) {
   log('error', 'Refusing to start: in production set ADMIN_PIN to something other than 1234, at least 6 characters.');
   process.exit(1);
@@ -46,6 +47,32 @@ try {
   log('error', `Cannot open database in DATA_DIR="${DATA_DIR}": ${e.message}. Check the folder exists, is writable by this user, and shop.db is not corrupt (restore from DATA_DIR/backups).`);
   process.exit(1);
 }
+
+// ---- Settings (edited on the update page, stored in the database) ---------
+db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+const getSet = k => { const r = db.prepare('SELECT value FROM settings WHERE key=?').get(k); try { return r ? JSON.parse(r.value) : undefined; } catch { return undefined; } };
+const putSet = (k, v) => db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, JSON.stringify(v));
+if (process.env.RESET_ADMIN_PIN === '1') { db.prepare("DELETE FROM settings WHERE key='pin_hash'").run(); log('warn', 'RESET_ADMIN_PIN=1: the PIN saved on the update page was removed; ADMIN_PIN is in effect again. Unset RESET_ADMIN_PIN now.'); }
+{
+  const saved = getSet('stages');
+  if (Array.isArray(saved) && saved.length >= 2 && saved.every(x => typeof x === 'string' && x)) { STAGES = saved; DONE = STAGES[STAGES.length - 1]; }
+}
+const SET = {
+  name: getSet('name') || BOARD_NAME,
+  dueSoonDays: getSet('dueSoonDays') ?? 2,
+  pageSeconds: getSet('pageSeconds') ?? 10,
+  shippedHours: getSet('shippedHours') ?? 24,
+  production: getSet('production') || ['Cutting & Prep', 'Fabrication'].map(n => STAGES.indexOf(n)).filter(i => i >= 0),
+};
+let PIN_HASH = getSet('pin_hash') || null;
+const hashPin = pin => { const salt = crypto.randomBytes(16); return salt.toString('hex') + ':' + crypto.scryptSync(pin, salt, 32).toString('hex'); };
+const checkPinHash = (pin, stored) => { try { const [s, h] = stored.split(':'); return crypto.timingSafeEqual(crypto.scryptSync(pin, Buffer.from(s, 'hex'), 32), Buffer.from(h, 'hex')); } catch { return false; } };
+const verified = new Set();                // sha256 of PINs already proven good (scrypt is slow; tablets poll every few seconds)
+const pinOk = pin => {
+  const d = crypto.createHash('sha256').update(pin).digest('hex');
+  if (PIN_HASH) { if (verified.has(d)) return true; if (!checkPinHash(pin, PIN_HASH)) return false; verified.add(d); return true; }
+  return eq(pin, ADMIN_PIN);
+};
 
 // Every column the app needs. Missing ones are added automatically so an older shop.db upgrades in place.
 const COLUMNS = [
@@ -159,7 +186,7 @@ const q = {
   board: () => db.prepare(`SELECT ${BOARD_COLS} FROM orders
       WHERE shipped_at IS NULL OR shipped_at > ?
       ORDER BY priority DESC, CASE WHEN due='' THEN 1 ELSE 0 END, due, id`)
-      .all(new Date(Date.now() - 24 * 3600e3).toISOString()),
+      .all(new Date(Date.now() - SET.shippedHours * 3600e3).toISOString()),
 };
 
 // Shipping rules in one place: shipped orders are complete, not held, and carry a shipped_at stamp.
@@ -296,7 +323,7 @@ function pinGate(req) {
   let f = fails.get(ip);
   if (f && f.until && f.until <= Date.now()) { fails.delete(ip); f = undefined; } // lockout served: start counting afresh
   if (f && f.until > Date.now()) throw new HttpError(429, 'Too many wrong PINs. Wait a minute and try again.');
-  if (eq(String(req.headers['x-admin-pin'] || ''), ADMIN_PIN)) { fails.delete(ip); return; }
+  if (pinOk(String(req.headers['x-admin-pin'] || ''))) { fails.delete(ip); return; }
   const n = (f && Date.now() - f.last < 600e3 ? f.n : 0) + 1;
   if (!fails.has(ip) && fails.size >= 10000) fails.delete(fails.keys().next().value);
   fails.set(ip, { n, until: n >= 5 ? Date.now() + 60e3 : 0, last: Date.now() });
@@ -313,6 +340,58 @@ const csvCell = v => {
 const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js', '/logo-mark.png': 'logo-mark.png', '/logo.png': 'logo.png' };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 const MAX_SSE = 200, MAX_SSE_IP = 40;
+
+// ---- Settings API -----------------------------------------------------------
+function lastBackup() {
+  try { const d = path.join(DATA_DIR, 'backups'); const t = fs.readdirSync(d).filter(n => n.endsWith('.db')).map(n => fs.statSync(path.join(d, n)).mtimeMs); return t.length ? new Date(Math.max(...t)).toISOString() : null; }
+  catch { return null; }
+}
+function settingsView() {
+  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, shippedHours: SET.shippedHours,
+    info: { orders: db.prepare('SELECT COUNT(*) n FROM orders').get().n, lastBackup: lastBackup(), screens: clients.size, boardKeySet: !!BOARD_KEY, pinChangedHere: !!PIN_HASH, production: PROD, now: now() } };
+}
+function intIn(v, lo, hi, label) {
+  const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v;
+  if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${label} must be a whole number from ${lo} to ${hi}`);
+  return n;
+}
+function applySettings(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Request body must be a JSON object');
+  const next = {};
+  if (body.name !== undefined) { const v = typeof body.name === 'string' ? body.name.trim() : ''; if (!v || v.length > 60) throw bad('Board name must be 1 to 60 characters'); next.name = v; }
+  if (body.dueSoonDays !== undefined) next.dueSoonDays = intIn(body.dueSoonDays, 0, 14, '"Due soon" days');
+  if (body.pageSeconds !== undefined) next.pageSeconds = intIn(body.pageSeconds, 3, 120, 'Seconds per page');
+  if (body.shippedHours !== undefined) next.shippedHours = intIn(body.shippedHours, 1, 720, 'Hours to keep shipped jobs on the TV');
+  if (body.stages !== undefined) {
+    if (!Array.isArray(body.stages) || body.stages.length !== STAGES.length) throw bad(`There must be exactly ${STAGES.length} stages (adding or removing stages is done by IT)`);
+    const names = body.stages.map(x => (typeof x === 'string' ? x.trim() : ''));
+    if (names.some(x => !x || x.length > 30)) throw bad('Each stage name must be 1 to 30 characters');
+    if (new Set(names.map(x => x.toLowerCase())).size !== names.length) throw bad('Stage names must be different from each other');
+    next.stages = names;
+  }
+  if (body.production !== undefined) {
+    const p = body.production;
+    if (!Array.isArray(p) || p.some(i => !Number.isInteger(i) || i < 0 || i > STAGES.length - 2) || new Set(p).size !== p.length) throw bad('Invalid "in production" stages');
+    next.production = p.slice().sort((a, b) => a - b);
+  }
+  if (!Object.keys(next).length) throw bad('Nothing to update');
+  if (next.stages) {
+    const old = STAGES, changed = next.stages.map((n, i) => [old[i], n, i]).filter(([a, b]) => a !== b);
+    if (changed.length) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        changed.forEach(([a, , i]) => db.prepare('UPDATE orders SET stage=? WHERE stage=?').run(`__renaming_${i}__`, a));   // two steps, so swapping two names works
+        changed.forEach(([, b, i]) => db.prepare('UPDATE orders SET stage=? WHERE stage=?').run(b, `__renaming_${i}__`));
+        putSet('stages', next.stages);
+        db.exec('COMMIT');
+      } catch (e) { try { db.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
+      STAGES = next.stages; DONE = STAGES[STAGES.length - 1];
+      log('info', `stages renamed: ${changed.map(([a, b]) => `"${a}" -> "${b}"`).join(', ')}`);
+    }
+  }
+  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'shippedHours', 'production']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
+  broadcast();
+}
 
 // ---- Server ---------------------------------------------------------------
 const server = http.createServer(async (req, res) => {
@@ -343,11 +422,22 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/board' && req.method === 'GET') {
       if (!keyOk()) return send(res, 401, { error: 'Board key required' });
-      return send(res, 200, { name: BOARD_NAME, stages: STAGES, orders: q.board(), now: now() });
+      return send(res, 200, { name: SET.name, stages: STAGES, orders: q.board(), now: now(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, production: SET.production.map(i => STAGES[i]).filter(Boolean) });
     }
 
     if (p.startsWith('/api/')) {
       pinGate(req);
+      if (p === '/api/settings' && req.method === 'GET') return send(res, 200, settingsView());
+      if (p === '/api/settings' && req.method === 'PUT') { applySettings(await readBody(req)); return send(res, 200, settingsView()); }
+      if (p === '/api/settings/pin' && req.method === 'POST') {
+        const b = await readBody(req), np = b && typeof b.pin === 'string' ? b.pin : '';
+        if (np.length < 6 || np.length > 64) throw bad('The new PIN must be 6 to 64 characters');
+        if (np === '1234') throw bad('Choose a PIN other than 1234');
+        PIN_HASH = hashPin(np); putSet('pin_hash', PIN_HASH);
+        verified.clear(); verified.add(crypto.createHash('sha256').update(np).digest('hex')); fails.clear();
+        log('info', `admin PIN changed from ${clientIp(req)}`);
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.all(), boardKey: BOARD_KEY });
       if (p === '/api/export.csv' && req.method === 'GET') {
         const rows = q.all(), cols = COLUMNS.map(c => c[0]).concat('id');

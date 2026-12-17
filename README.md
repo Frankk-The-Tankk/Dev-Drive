@@ -19,14 +19,25 @@ A job whose stage no longer exists in `STAGES` appears in an extra "⚠ Unknown 
 ## What the crew can do (`/admin`)
 Advance / go back a stage, put on hold, edit any field, create and delete work orders, search, show shipped jobs, and (under **Tools**) download a CSV, open the TV view or print QR labels for the jobs currently listed. **Label** on a job prints one 4×3 in QR sticker. Work order numbers must be unique. Scanning a label opens that job on the tablet (`/admin?wo=FAB-0024`). The page refreshes itself every few seconds, and edits only send the fields you changed, so two people editing the same job don't overwrite each other's other fields.
 
-## Settings (environment variables)
+## Settings screen (Tools → Settings on the update page)
+Managers can change these without IT; the TV follows within a second:
+* **Board name** shown on the TV and browser tab.
+* **Stage names.** Renaming a stage renames it on every job in it (swapping two names works too). Adding or removing stages is an IT change.
+* **Which stages count as "in production"** (those on-schedule cards show cyan, and they feed the "In production" counter).
+* **Seconds per page** when a TV column has more jobs than fit, **days before due when a card turns amber**, and **hours shipped jobs stay on the TV**.
+* **Change the shop PIN.** The new PIN is stored as a salted hash (never in plain text); tablets signed in with the old PIN are asked to sign in again.
+* **System** (read-only): jobs in the database, last backup, screens connected, whether the TV address needs a key.
+
+Settings are saved in the database (so they are included in backups). Once saved they take priority over the `BOARD_NAME` / `STAGES` variables below, which then only supply the starting values. If the PIN saved on the update page is ever forgotten, IT starts the app once with `RESET_ADMIN_PIN=1`: that deletes the saved PIN and `ADMIN_PIN` applies again (remove the variable afterwards).
+
+## Server variables (set by IT)
 
 | Variable | What it does |
 |---|---|
-| `ADMIN_PIN` | PIN for the update page. With `NODE_ENV=production` (the Docker image sets this) it is **required**, at least 6 characters, not `1234`; the app refuses to start otherwise. Outside production the default `1234` works, for local trials only. |
+| `ADMIN_PIN` | Starting PIN for the update page (the PIN changed on the Settings screen takes priority; see `RESET_ADMIN_PIN` in IT-HANDOFF.md). With `NODE_ENV=production` (the Docker image sets this) it is **required**, at least 6 characters, not `1234`; the app refuses to start otherwise. Outside production the default `1234` works, for local trials only. |
 | `BOARD_KEY` | Optional. If set, the TV address must end in `/?key=THE_KEY`. Recommended if the server is reachable from the internet. |
-| `BOARD_NAME` | Title on the TV and browser tab. Defaults to `Andrew Electric`. |
-| `STAGES` | Optional comma-separated stage list (last one = shipped). The TV's blue "in production" color is tied to the stage names `Cutting & Prep` and `Fabrication`. Renaming stages on a database that already has jobs leaves those jobs in the "Unknown stage" column until you move them; set this once before go-live. |
+| `BOARD_NAME` | Starting value for the board name (default `Andrew Electric`); the Settings screen takes over after its first save. |
+| `STAGES` | Starting stage list (comma-separated, last one = shipped); the Settings screen can rename them afterwards. Adding or removing stages after go-live: change `STAGES` and move any stranded jobs, which show in an "Unknown stage" column until you do. The Settings screen's saved stage list takes priority over this variable. |
 | `DATA_DIR` | Where the database lives. **Must be a persistent disk**, writable by the app user. |
 | `TRUST_PROXY` | Set to `1` when running behind a reverse proxy/load balancer that **appends** to `X-Forwarded-For` (nginx `$proxy_add_x_forwarded_for`, most load balancers), so the PIN lockout and connection limits use each user's real IP (the last entry). Never set it when the app is directly reachable by users. |
 | `TZ` | Time zone for backup file dates, e.g. `America/New_York`. |
