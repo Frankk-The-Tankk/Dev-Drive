@@ -291,11 +291,25 @@ test('stages: the 10-step workflow; NETA Testing is only for jobs that tick the 
   const moved = await json(await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { neta: 0 } }));
   assert.equal(moved.stage, 'Ready to Ship', 'switching NETA off while in NETA moves the job on');
   assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta: 1, stage: 'NETA Testing' } })).status, 200, 'ticking NETA and moving in one save works');
-  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } })).status, 200, 'NETA jobs are not gated beyond the step');
+  // the gate: no moving past NETA Testing until it is marked complete
+  const blocked = await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } });
+  assert.equal(blocked.status, 400); assert.match((await json(blocked)).error, /NETA/);
+  const q2 = await json(await mk({ stage: 'QA/QC', neta: 1 }));
+  assert.equal((await call(`/api/orders/${q2.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } })).status, 400, 'cannot skip the NETA step either');
+  assert.equal((await call(`/api/orders/${q2.id}`, { method: 'PATCH', body: { stage: 'Shipped to Site' } })).status, 400);
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta_done: 1, stage: 'Ready to Ship' } })).status, 200, 'complete + move in one save');
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta_done: 0 } })).status, 400, 'cannot un-complete it once past the step');
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { stage: 'Assembly' } })).status, 200); // going back is fine and keeps the result
+  assert.equal((await json(await call('/api/orders'))).orders.find(x => x.id === no.id).neta_done, 1);
+  const off = await json(await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta: 0 } })); assert.equal(off.neta_done, 0, 'turning NETA off clears complete');
+  const plain = await json(await mk({ stage: 'QA/QC' }));
+  assert.equal((await call(`/api/orders/${plain.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } })).status, 200, 'jobs without NETA are never held up');
+  assert.equal((await call(`/api/orders/${plain.id}`, { method: 'PATCH', body: { neta_done: 1 } })).status, 200); assert.equal((await json(await call('/api/orders'))).orders.find(x => x.id === plain.id).neta_done, 0, '"complete" is ignored without NETA');
+  assert.equal((await call(`/api/orders/${plain.id}`, { method: 'PATCH', body: { neta: 1 } })).status, 400, 'cannot newly require NETA on a job already past the step');
   assert.equal((await call('/api/orders', { method: 'POST', body: { job: 'J', item: 'I', neta: 'maybe' } })).status, 400);
   const board = await json(await call('/api/board', { pin: null }));
   assert.equal(board.netaStage, 'NETA Testing'); assert.equal(typeof board.shipped7d, 'number');
-  assert.ok(board.orders.every(o => 'neta' in o));
+  assert.ok(board.orders.every(o => 'neta' in o && 'neta_done' in o));
 });
 
 test('a delivery date is required once a job leaves Request', async () => {

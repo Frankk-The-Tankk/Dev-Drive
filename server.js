@@ -105,6 +105,7 @@ const COLUMNS = [
   ['updated_at', "TEXT NOT NULL DEFAULT ''"],
   ['shipped_at', 'TEXT'],
   ['neta', 'INTEGER NOT NULL DEFAULT 0'],
+  ['neta_done', 'INTEGER NOT NULL DEFAULT 0'],
   ['pm', "TEXT NOT NULL DEFAULT ''"],
 ];
 if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'").get()) {
@@ -128,7 +129,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS materials (id INTEGER PRIMARY KEY AUTOINCREM
   CREATE INDEX IF NOT EXISTS materials_order ON materials(order_id);
   CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, stored TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS files_order ON files(order_id);`);
-db.prepare('UPDATE orders SET neta=COALESCE(neta,0), pm=COALESCE(pm,\'\')').run();
+db.prepare('UPDATE orders SET neta=COALESCE(neta,0), neta_done=COALESCE(neta_done,0), pm=COALESCE(pm,\'\')').run();
 for (const [from, to] of Object.entries(LEGACY_STAGE)) {
   if (STAGES.includes(to) && !STAGES.includes(from)) {
     const n = db.prepare('UPDATE orders SET stage=? WHERE stage=?').run(to, from).changes;
@@ -174,10 +175,10 @@ function clean(body, partial) {
     if (int && !Number.isInteger(n)) throw bad(`${LABEL[f]} must be a whole number`);
     o[f] = n;
   }
-  for (const f of ['priority', 'hold', 'neta']) {
+  for (const f of ['priority', 'hold', 'neta', 'neta_done']) {
     if (body[f] === undefined || body[f] === null || body[f] === '') continue;
     const v = body[f];
-    if (![0, 1, '0', '1', true, false, 'true', 'false'].includes(v)) throw bad(`${f === 'hold' ? 'On hold' : f === 'neta' ? 'NETA testing' : 'Priority'} must be yes or no`);
+    if (![0, 1, '0', '1', true, false, 'true', 'false'].includes(v)) throw bad(`${f === 'hold' ? 'On hold' : f === 'neta' ? 'NETA testing' : f === 'neta_done' ? 'NETA complete' : 'Priority'} must be yes or no`);
     o[f] = (v === 1 || v === '1' || v === true || v === 'true') ? 1 : 0;
   }
   if (body.due !== undefined && body.due !== null) {
@@ -205,7 +206,7 @@ function checkWo(wo, exceptId) {
 
 // ---- Data access ----------------------------------------------------------
 const now = () => new Date().toISOString();
-const BOARD_COLS = 'id,job,wo,crew,item,qty,qty_done,stage,due,priority,hold,next_step,budget_hours,actual_hours,neta'; // never notes/jobsite/pm/files
+const BOARD_COLS = 'id,job,wo,crew,item,qty,qty_done,stage,due,priority,hold,next_step,budget_hours,actual_hours,neta,neta_done'; // never notes/jobsite/pm/files
 const MAT_COLS = `(SELECT COUNT(*) FROM materials m WHERE m.order_id=orders.id) AS mat_total, (SELECT COUNT(*) FROM materials m WHERE m.order_id=orders.id AND m.received=1) AS mat_got`;
 const q = {
   active: () => db.prepare(`SELECT orders.*, ${MAT_COLS}, (SELECT COUNT(*) FROM files f WHERE f.order_id=orders.id) AS file_count FROM orders WHERE shipped_at IS NULL ORDER BY id DESC`).all(),
@@ -228,12 +229,18 @@ const q = {
 // and a job that requires NETA testing cannot be moved to Ready to Ship (or shipped) until NETA testing is marked complete.
 function applyRules(o, cur) {
   const neta = o.neta ?? cur?.neta ?? 0, due = o.due ?? cur?.due ?? '', stage = o.stage ?? cur?.stage ?? STAGES[0];
+  if (!neta) o.neta_done = 0;                              // "complete" only means something while NETA is required
   if (NETA_IDX >= 0 && stage === STAGES[NETA_IDX] && !neta) {
     if (o.stage === stage) throw bad(`This job is marked as not needing NETA testing, so it can't be put in ${stage}. Tick "Requires NETA testing" first.`);
     o.stage = STAGES[NETA_IDX + 1];                       // NETA switched off while the job sits in NETA: it moves on
   }
   const idx = STAGES.indexOf(o.stage ?? stage), was = cur ? STAGES.indexOf(cur.stage) : -1;
   if (idx > 0 && !due && ((o.stage !== undefined && was <= 0) || o.due !== undefined)) throw bad('Set a delivery date first (a job needs one once it leaves Request)');
+  // NETA gate: a job that requires NETA cannot get past the NETA Testing step until it is marked complete
+  const done = o.neta_done ?? cur?.neta_done ?? 0, past = NETA_IDX >= 0 && idx > NETA_IDX, moved = o.stage !== undefined && idx > was;
+  const netaEdit = (o.neta !== undefined && o.neta !== (cur?.neta ?? 0)) || (o.neta_done !== undefined && o.neta_done !== (cur?.neta_done ?? 0));
+  if (past && neta && !done && (moved || netaEdit))
+    throw bad(`This job requires NETA testing. Tick "NETA testing complete" before it moves past ${STAGES[NETA_IDX]}; to change NETA on a job already past it, move it back first.`);
   return o;
 }
 function finalize(o, cur) {
@@ -256,7 +263,7 @@ const broadcast = () => { for (const r of clients.keys()) { try { r.write('data:
 
 function save(row, id) {
   const cols = COLUMNS.map(c => c[0]);
-  const NUMERIC = new Set(['budget_hours', 'actual_hours', 'hold', 'qty', 'qty_done', 'priority', 'neta']);
+  const NUMERIC = new Set(['budget_hours', 'actual_hours', 'hold', 'qty', 'qty_done', 'priority', 'neta', 'neta_done']);
   const vals = cols.map(c => row[c] ?? (c === 'shipped_at' ? null : NUMERIC.has(c) ? 0 : ''));
   if (id) {
     db.prepare(`UPDATE orders SET ${cols.map(c => c + '=?')} WHERE id=?`).run(...vals, id);
@@ -272,7 +279,7 @@ function save(row, id) {
 function insert(o) {
   checkWo(o.wo, 0);
   applyRules(o, null);
-  const base = { job: '', wo: '', crew: '', budget_hours: 0, actual_hours: 0, hold: 0, jobsite: '', item: '', qty: 1, qty_done: 0, stage: STAGES[0], due: '', priority: 0, next_step: '', notes: '', neta: 0, pm: '' };
+  const base = { job: '', wo: '', crew: '', budget_hours: 0, actual_hours: 0, hold: 0, jobsite: '', item: '', qty: 1, qty_done: 0, stage: STAGES[0], due: '', priority: 0, next_step: '', notes: '', neta: 0, neta_done: 0, pm: '' };
   const row = save(finalize({ ...base, ...o }, null));
   broadcast();
   return row;

@@ -83,7 +83,7 @@ Mini PC on HDMI; Chrome/Edge in full screen (F11) / kiosk on `https://HOST/?key=
 
 1. `/healthz` returns `ok`; `/admin` rejects a wrong PIN and accepts the right one; 5 wrong PINs from one machine are locked out for a minute.
 2. Create a work order on a tablet; it appears on the TV within ~2 s without refreshing.
-3. Advance it through every stage to Shipped to Site; it moves columns, then leaves the TV at once and appears under the Catalog tab (search finds it). A job cannot leave Request without a delivery date. A job ticked "Requires NETA testing" stops in NETA Testing (the NETA column appears on the TV only while such a job exists); a job without the box skips it. The Job # box on /admin filters the list.
+3. Advance it through every stage to Shipped to Site; it moves columns, then leaves the TV at once and appears under the Catalog tab (search finds it). A job cannot leave Request without a delivery date. A job ticked "Requires NETA testing" stops in NETA Testing until "NETA testing complete" is ticked (the NETA column appears on the TV only while such a job exists); a job without the box skips it. The Job # box on /admin filters the list.
 4. Put it on hold: purple, counted under "On hold". Give it a past due date: red, "OVERDUE", counted under "Overdue".
 5. `curl https://HOST/api/board` (with `?key=` if set) shows no `notes` field.
 6. Restart the container; data is still there (persistent disk). `docker stop` returns promptly (clean SIGTERM).

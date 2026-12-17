@@ -82,7 +82,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <li>Find the job (search by job number, work order, PM or crew).</li>
     <li>When a job finishes its current stage, tap <b>Advance ▶</b>. The TV updates within a second or two. A job needs a delivery date before it can leave <b>Request</b>.</li>
     <li>Open <b>Edit</b> to upload the build sheet, build the <b>material checklist</b> and tick material off as it arrives.</li>
-    <li>Tick <b>Requires NETA testing</b> on jobs that need it (a NETA tag shows on the TV). Those jobs get a <b>NETA Testing</b> step between QA/QC and Ready to Ship, and the NETA Testing column appears on the TV while any job needs it. Jobs without the box skip the step.</li>
+    <li>Tick <b>Requires NETA testing</b> on jobs that need it (a NETA tag shows on the TV). Those jobs get a <b>NETA Testing</b> step between QA/QC and Ready to Ship, and the NETA Testing column appears on the TV while any job needs it. Tick <b>NETA testing complete</b> when it passes: a NETA job cannot move past NETA Testing until then. Jobs without the box skip the step.</li>
     <li>Jobs shipped to site leave the board and move to the <b>Catalog</b> tab.</li>
     <li>Use <b>Edit</b> to change quantity complete, hours, crew, due date and the <b>Next step</b> text that shows on the TV.</li>
     <li>Waiting on material? Tap <b>Put on hold</b> and write why in <b>Next step</b>.</li>
@@ -144,7 +144,7 @@ let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = []
 const FIELDS = [
   ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }], ['pm', 'Project manager', 'text', { maxlength: 60 }],
   ['item', 'Assembly *', 'text', { required: 1, maxlength: 120 }], ['qty', 'Qty ordered *', 'number', { required: 1, min: 1, step: 1 }],
-  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'], ['neta', 'Requires NETA testing', 'chk'],
+  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'], ['neta', 'Requires NETA testing', 'chk'], ['neta_done', 'NETA testing complete', 'chk'],
   ['due', 'Required delivery (needed to leave Request)', 'date'], ['crew', 'Assigned crew', 'text', { maxlength: 60 }],
   ['budget_hours', 'Budget hours', 'number', { min: 0, step: 'any' }], ['actual_hours', 'Actual hours', 'number', { min: 0, step: 'any' }],
   ['priority', 'Priority', 'sel01', { 0: 'Normal', 1: 'RUSH' }], ['hold', 'On hold / awaiting material', 'sel01', { 0: 'No', 1: 'Yes' }],
@@ -190,7 +190,7 @@ function fillJobs() { const have = [...new Set(ORDERS.map(o => o.job))].sort(); 
 function pills(o) {
   const out = [];
   if (o.priority) out.push(el('span', 'pill', 'RUSH'));
-  if (o.neta) out.push(el('span', 'pill neta', 'NETA'));
+  if (o.neta) out.push(el('span', 'pill neta', o.neta_done ? 'NETA ✓' : 'NETA'));
   if (o.mat_total > 0) out.push(el('span', 'pill mat' + (o.mat_got >= o.mat_total ? ' got' : ''), `Material ${o.mat_got}/${o.mat_total}`));
   if (o.file_count > 0) out.push(el('span', 'pill', '📎 ' + o.file_count));
   return out;
@@ -213,6 +213,7 @@ function draw() {
     const adv = el('button', '', next ? 'Advance ▶ ' + next : 'Advance'); adv.disabled = i < 0 || !next;
     adv.onclick = () => {
       if (i === 0 && !o.due) { toast('Set a delivery date first', true); openForm(o); setTimeout(() => $('f_due') && $('f_due').focus(), 400); return; }
+      if (o.neta && !o.neta_done && NETA && STAGES.indexOf(next) > STAGES.indexOf(NETA)) { toast('NETA testing is not complete. Tick “NETA testing complete” on this job first.', true); openForm(o); setTimeout(() => $('f_neta_done') && $('f_neta_done').focus(), 400); return; }
       if (next === STAGES[STAGES.length - 1] && !confirm(`Mark ${o.wo || o.job} as shipped to site? It will leave the board and move to the Catalog.`)) return;
       patch(o.id, { stage: next }, adv);
     };
@@ -274,7 +275,7 @@ function openForm(o) {
     if (type === 'chk') {
       const l = el('label', 'chk'); i = el('input'); i.type = 'checkbox'; i.id = 'f_' + k; i.name = k; i.checked = !!(o && o[k]);
       l.append(i, document.createTextNode(' ' + label)); w.append(l); g.append(w);
-      i.onchange = () => fillStages($('f_stage'), i.checked, $('f_stage').value);   // the NETA Testing step is only offered to jobs that need it
+      if (k === 'neta') i.onchange = () => { fillStages($('f_stage'), i.checked, $('f_stage').value); $('f_neta_done').disabled = !i.checked; if (!i.checked) $('f_neta_done').checked = false; };   // the NETA Testing step is only offered to jobs that need it
       continue;
     }
     const l = el('label', '', label); l.htmlFor = 'f_' + k;
@@ -285,7 +286,7 @@ function openForm(o) {
     if (type !== 'select') i.value = o ? (o[k] ?? '') : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : ''));
     w.append(l, i); g.append(w);
   }
-  fillStages($('f_stage'), !!(o && o.neta), o ? o.stage : STAGES[0]);
+  fillStages($('f_stage'), !!(o && o.neta), o ? o.stage : STAGES[0]); $('f_neta_done').disabled = !$('f_neta').checked;
   if (o && !STAGES.includes(o.stage)) { $('f_stage').append(new Option(o.stage, o.stage)); $('f_stage').value = o.stage; }
   $('d_hint').hidden = !!o; $('d_body').hidden = !o; $('m_review').replaceChildren();
   $('m_name').value = $('m_qty').value = $('m_bulk').value = ''; $('f_up').value = '';
@@ -297,7 +298,7 @@ $('form').onsubmit = async e => {
   e.preventDefault(); if (BUSY) return;
   const f = $('form'); $('err').textContent = '';
   if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); $('err').textContent = `Please fix “${bad.previousSibling.textContent.replace(' *', '')}”: ${bad.validationMessage}`; bad.focus(); return; }
-  const all = Object.fromEntries(new FormData(f)); all.neta = $('f_neta').checked ? '1' : '0';
+  const all = Object.fromEntries(new FormData(f)); all.neta = $('f_neta').checked ? '1' : '0'; all.neta_done = $('f_neta_done').checked ? '1' : '0';
   if (all.stage === STAGES[STAGES.length - 1]) all.hold = '0';   // shipped jobs cannot be on hold
   let body;
   if (EDIT) { body = {}; for (const k in all) if (!same(all[k], EDIT[k]) && !(all[k] === '' && typeof EDIT[k] === 'number')) body[k] = all[k]; }   // send only what changed, so we never overwrite a coworker's edit

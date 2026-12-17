@@ -7,7 +7,7 @@ A live production board for the warehouse TV, plus a tablet/PC page for the crew
 
 Stages: Request → Material Procurement → Kitting Storage → Kitting → Assembly → Labeling → QA/QC → NETA Testing (optional) → Ready to Ship → Shipped to Site.
 
-* **NETA is optional per job.** The job form has a "Requires NETA testing" box. Ticking it adds the NETA Testing step to that job (it shows a NETA tag on the TV); jobs without the box skip the step, and it cannot be chosen for them. The NETA Testing column only appears on the TV while at least one job needs NETA, and disappears again when none do.
+* **NETA is optional per job.** The job form has a "Requires NETA testing" box. Ticking it adds the NETA Testing step to that job (it shows a NETA tag on the TV). The job **cannot move past NETA Testing until "NETA testing complete" is ticked** (the tag then turns to a green NETA ✓); jobs without the box skip the step, and it cannot be chosen for them. The NETA Testing column only appears on the TV while at least one job needs NETA, and disappears again when none do.
 * **Request** is where the project manager uploads the build sheet and sets the delivery date. A job cannot leave Request without a delivery date.
 * **Material Procurement:** each job has a material checklist (typed in, pasted several lines at a time, or read from the build sheet PDF) that the PM ticks off as material arrives. The TV shows "Material 7/12" on the card until the job reaches Labeling.
 * **Shipped to Site** is the end of the workflow: the job leaves the board at once and is kept in the **Catalog** (searchable on the update page, with its materials and files).
