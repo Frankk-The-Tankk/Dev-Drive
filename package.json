@@ -1,0 +1,12 @@
+{
+  "name": "shop-board",
+  "version": "1.0.0",
+  "description": "Prefab shop production tracker with a warehouse TV board",
+  "private": true,
+  "type": "commonjs",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "SEED=1 node --disable-warning=ExperimentalWarning server.js"
+  }
+}
