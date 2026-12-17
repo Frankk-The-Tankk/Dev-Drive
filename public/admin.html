@@ -20,7 +20,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .wrap{max-width:960px;margin:0 auto;padding:12px}
 .login{max-width:340px;margin:18vh auto;background:var(--card);padding:22px;border-radius:12px;text-align:center}
 input,select,textarea{width:100%;padding:10px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text)}
-input:invalid{border-color:var(--bad)}
+input:user-invalid{border-color:var(--bad)}
 .order{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:10px;padding:12px;margin:10px 0}
 .order.hold{border-left-color:#7b5cff}.order.late{border-left-color:var(--bad)}.order.done{opacity:.6;border-left-color:#999}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -139,7 +139,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <script>
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], FILES = [];
+let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], CATALL = [], FILES = [];
 
 const FIELDS = [
   ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }], ['pm', 'Project manager', 'text', { maxlength: 60 }],
@@ -166,13 +166,13 @@ function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidd
 
 async function load() {
   try {
-    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw();
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw(); if (VIEW === 'catalog') loadCatalog();   // keep the Catalog tab fresh too
     const p = new URLSearchParams(location.search);
     if (!ONCE && (p.get('wo') || p.get('id'))) {
       ONCE = true; const wo = p.get('wo'), id = p.get('id');
-      let o = ORDERS.find(x => wo ? x.wo === wo : String(x.id) === id);
-      if (!o && wo) { try { o = (await api('catalog?q=' + encodeURIComponent(wo))).orders.find(x => x.wo === wo); } catch { /* not found below */ } }   // a label on a shipped job
-      if (o) { $('filter').value = o.wo || o.job; draw(); openForm(o); } else toast(`Work order ${wo || '#' + id} was not found`, true);
+      let o = ORDERS.find(x => wo ? x.wo === wo : String(x.id) === id), shipped = false;
+      if (!o && wo) { try { o = (await api('catalog?q=' + encodeURIComponent(wo))).orders.find(x => x.wo === wo); shipped = !!o; } catch { /* not found below */ } }   // a label on a shipped job
+      if (o) { $('filter').value = o.wo || o.job; if (shipped) setView('catalog'); else draw(); openForm(o); } else toast(`Work order ${wo || '#' + id} was not found`, true);
     }
   } catch (e) {
     if (e.status === 401) { signOut('The PIN was changed. Please sign in again.'); return; }
@@ -186,7 +186,7 @@ const step = (o, dir) => { let j = STAGES.indexOf(o.stage) + dir; while (j >= 0 
 function sorted(list) { return list.slice().sort((a, b) => b.priority - a.priority || (a.due || '9999').localeCompare(b.due || '9999') || b.id - a.id); }
 const hay = o => [o.job, o.wo, o.item, o.crew, o.pm, o.stage, o.next_step].join(' ').toLowerCase();
 function visible() { const f = $('filter').value.trim().toLowerCase(), j = $('jobf').value.trim().toLowerCase(); return sorted(ORDERS.filter(o => hay(o).includes(f) && (!j || o.job.toLowerCase().includes(j)))); }
-function fillJobs() { const have = [...new Set(ORDERS.map(o => o.job))].sort(); const dl = $('joblist'); if (dl.dataset.k !== have.join('|')) { dl.dataset.k = have.join('|'); dl.replaceChildren(...have.map(v => new Option(v))); } }
+function fillJobs() { const have = [...new Set((VIEW === 'catalog' && CATALL.length ? CATALL : ORDERS).map(o => o.job))].sort(); const dl = $('joblist'); if (dl.dataset.k !== have.join('|')) { dl.dataset.k = have.join('|'); dl.replaceChildren(...have.map(v => new Option(v))); } }
 function pills(o) {
   const out = [];
   if (o.priority) out.push(el('span', 'pill', 'RUSH'));
@@ -227,7 +227,7 @@ function draw() {
 }
 async function loadCatalog() {
   const my = loadCatalog.seq = (loadCatalog.seq || 0) + 1;
-  try { const res = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()) + '&job=' + encodeURIComponent($('jobf').value.trim()))).orders; if (my !== loadCatalog.seq) return; CAT = res; if (VIEW === 'catalog') drawCatalog(); $('net').style.display = 'none'; }
+  try { const res = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()) + '&job=' + encodeURIComponent($('jobf').value.trim()))).orders; if (my !== loadCatalog.seq) return; CAT = res; if (!$('filter').value.trim() && !$('jobf').value.trim()) CATALL = res; if (VIEW === 'catalog') { fillJobs(); drawCatalog(); } $('net').style.display = 'none'; }
   catch (e) { if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); else if (e.net) $('net').style.display = 'block'; else toast(e.message, true); }
 }
 function drawCatalog() {

@@ -35,8 +35,10 @@ The TV gets instant updates over Server-Sent Events at `GET /api/stream` (long-l
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_buffering off;          # required for /api/stream (instant TV updates)
     proxy_read_timeout 1h;
+    client_max_body_size 26m;     # build-sheet uploads are up to 25 MB; nginx's default of 1 MB would reject them
   }
   ```
+  Whatever proxy or load balancer you use must allow request bodies of at least 26 MB, or build-sheet uploads fail with "413 Request Entity Too Large" before they reach the app (the app's own limit is 25 MB per file).
   If several proxies sit in front, make the outermost one set `X-Forwarded-For $remote_addr` and keep `TRUST_PROXY=1` only if the last hop is the one you trust.
 - If SSE is blocked or buffered, the board still works: it polls every 30 s and its status pill turns amber and reads **"Updates delayed"** ("Reconnecting" means the server itself is unreachable).
 - Max 200 live connections in total, 40 per client IP (over that: HTTP 503).
@@ -96,4 +98,4 @@ Mini PC on HDMI; Chrome/Edge in full screen (F11) / kiosk on `https://HOST/?key=
 
 ## 8. Known limits (v1)
 
-Single shared PIN, single site, no inventory, no Revit/BIM integration (the material list is a checklist per job, and the automatic reader can miss or misread items: the PM must check it), no virus scanning of uploaded files (they are only ever downloaded, never opened by the server), no Revit/BIM integration, no email/SMS alerts, no change history. Tested with 24 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.
+Single shared PIN, single site, no inventory, no Revit/BIM integration (the material list is a checklist per job, and the automatic reader can miss or misread items: the PM must check it), no virus scanning of uploaded files (they are only ever downloaded, never opened by the server), no email/SMS alerts, no change history. Tested with 24 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.

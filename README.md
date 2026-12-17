@@ -30,7 +30,7 @@ Managers can change these without IT; the TV follows within a second:
 * **Board name** shown on the TV and browser tab.
 * **Stage names.** Renaming a stage renames it on every job in it (swapping two names works too). Adding or removing stages is an IT change.
 * **Which stages count as "in production"** (those on-schedule cards show cyan, and they feed the "In production" counter).
-* **Seconds per page** when a TV column has more jobs than fit, **days before due when a card turns amber**, and **hours shipped jobs stay on the TV**.
+* **Seconds per page** when a TV column has more jobs than fit, and **days before due when a card turns amber**.
 * **Change the shop PIN.** The new PIN is stored as a salted hash (never in plain text); tablets signed in with the old PIN are asked to sign in again.
 * **System** (read-only): jobs in the database, last backup, screens connected, whether the TV address needs a key.
 
