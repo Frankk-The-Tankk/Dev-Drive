@@ -55,7 +55,7 @@ const putSet = (k, v) => db.prepare('INSERT INTO settings(key,value) VALUES(?,?)
 if (process.env.RESET_ADMIN_PIN === '1') { db.prepare("DELETE FROM settings WHERE key='pin_hash'").run(); log('warn', 'RESET_ADMIN_PIN=1: the PIN saved on the update page was removed; ADMIN_PIN is in effect again. Unset RESET_ADMIN_PIN now.'); }
 {
   const saved = getSet('stages');
-  if (Array.isArray(saved) && saved.length >= 2 && saved.every(x => typeof x === 'string' && x)) { STAGES = saved; DONE = STAGES[STAGES.length - 1]; }
+  if (Array.isArray(saved) && saved.length >= 2 && saved.every(x => typeof x === 'string' && x)) { if (saved.join('|') !== STAGES.join('|')) log('warn', 'Stage names saved on the Settings screen are in use instead of the STAGES variable.'); STAGES = saved; DONE = STAGES[STAGES.length - 1]; }
 }
 const SET = {
   name: getSet('name') || BOARD_NAME,
@@ -366,6 +366,7 @@ function applySettings(body) {
     if (!Array.isArray(body.stages) || body.stages.length !== STAGES.length) throw bad(`There must be exactly ${STAGES.length} stages (adding or removing stages is done by IT)`);
     const names = body.stages.map(x => (typeof x === 'string' ? x.trim() : ''));
     if (names.some(x => !x || x.length > 30)) throw bad('Each stage name must be 1 to 30 characters');
+    if (names.some(x => x.startsWith('__renaming_'))) throw bad('Stage names cannot start with "__renaming_"');
     if (new Set(names.map(x => x.toLowerCase())).size !== names.length) throw bad('Stage names must be different from each other');
     next.stages = names;
   }
@@ -383,12 +384,17 @@ function applySettings(body) {
         changed.forEach(([a, , i]) => db.prepare('UPDATE orders SET stage=? WHERE stage=?').run(`__renaming_${i}__`, a));   // two steps, so swapping two names works
         changed.forEach(([, b, i]) => db.prepare('UPDATE orders SET stage=? WHERE stage=?').run(b, `__renaming_${i}__`));
         putSet('stages', next.stages);
+        const newDone = next.stages[next.stages.length - 1];   // re-apply the shipping rules for the new last stage
+        db.prepare('UPDATE orders SET shipped_at=NULL WHERE stage<>? AND shipped_at IS NOT NULL').run(newDone);
+        db.prepare("UPDATE orders SET shipped_at=?, qty_done=qty, hold=0 WHERE stage=? AND shipped_at IS NULL").run(now(), newDone);
+        if (!next.production && !getSet('production')) putSet('production', SET.production);
         db.exec('COMMIT');
       } catch (e) { try { db.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
       STAGES = next.stages; DONE = STAGES[STAGES.length - 1];
       log('info', `stages renamed: ${changed.map(([a, b]) => `"${a}" -> "${b}"`).join(', ')}`);
     }
   }
+  if (next.stages && !next.production) putSet('production', SET.production);
   for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'shippedHours', 'production']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
   broadcast();
 }
@@ -431,7 +437,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/settings' && req.method === 'PUT') { applySettings(await readBody(req)); return send(res, 200, settingsView()); }
       if (p === '/api/settings/pin' && req.method === 'POST') {
         const b = await readBody(req), np = b && typeof b.pin === 'string' ? b.pin : '';
-        if (np.length < 6 || np.length > 64) throw bad('The new PIN must be 6 to 64 characters');
+        if (!/^[\x21-\x7E]{6,64}$/.test(np)) throw bad('The new PIN must be 6 to 64 letters, numbers or symbols, with no spaces');
         if (np === '1234') throw bad('Choose a PIN other than 1234');
         PIN_HASH = hashPin(np); putSet('pin_hash', PIN_HASH);
         verified.clear(); verified.add(crypto.createHash('sha256').update(np).digest('hex')); fails.clear();

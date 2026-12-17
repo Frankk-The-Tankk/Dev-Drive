@@ -245,6 +245,17 @@ test('settings: renaming stages moves every job, swaps work, and survives restar
   const n = await json(await mk({ qty: 3 })); const s = await json(await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Delivered' } }));
   assert.ok(s.shipped_at); assert.equal(s.qty_done, 3);
   assert.equal((await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Shipped' } })).status, 400, 'old name is gone');
+  // renames keep jobs in the same POSITION; swapping the last two names must leave shipping rules consistent
+  const names2 = names.slice(); [names2[6], names2[7]] = [names2[7], names2[6]];
+  const sw = await json(await mk({ stage: names[6], qty: 5 }));
+  assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names2 } })).status, 200);
+  const o2 = (await json(await call('/api/orders'))).orders;
+  assert.equal(o2.find(x => x.id === sw.id).stage, names2[6]);
+  assert.equal(o2.find(x => x.id === sw.id).shipped_at, null, 'job in an active position is not shipped');
+  assert.equal(o2.find(x => x.id === z.id).stage, names2[7]);
+  assert.ok(o2.find(x => x.id === z.id).shipped_at, 'job in the last position stays shipped');
+  assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names2.map((x, i) => i === 0 ? '__renaming_1__' : x) } })).status, 400);
+  await call('/api/settings', { method: 'PUT', body: { stages: names } });   // swap back
   await stop(); await start({ DATA_DIR: dir });
   const g2 = await json(await call('/api/settings'));
   assert.equal(g2.stages[7], 'Delivered'); assert.equal(g2.name, 'AE Prefab', 'settings persist across restarts');
@@ -255,6 +266,7 @@ test('settings: PIN change, old PIN stops working, reset variable restores the e
   assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: '1234' } })).status, 400);
   assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: 'short' } })).status, 400);
   assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: {} } })).status, 400);
+  for (const p of [' spaced-pin ', 'has space inside', 'euro-€-pin-x']) assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: p } })).status, 400, p);
   assert.equal((await call('/api/settings/pin', { pin: null, method: 'POST', body: { pin: 'sneaky-pin-1' } })).status, 401);
   assert.equal((await call('/api/settings/pin', { method: 'POST', body: { pin: 'brand-new-pin-7' } })).status, 200);
   assert.equal((await call('/api/orders', { pin: 'brand-new-pin-7' })).status, 200);
