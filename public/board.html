@@ -3,33 +3,34 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Production Board</title>
 <style>
-:root{--bg:#0e1116;--panel:#171c24;--line:#262d38;--text:#f2f5f9;--mute:#9aa6b5;
- --accent:#f5b800; /* brand color: change here */
- --ok:#2ecc71;--prod:#3b9cff;--warn:#f5a623;--bad:#ff4d4f;--hold:#a58bff;}
+:root{--bg:#021a2f;--panel:#062a48;--line:#0d3f66;--card:#0b3558;--text:#f4f8fc;--mute:#9db8d0;
+ --accent:#0084d5; /* Andrew Electric blue (Pantone 2173C); navy is #003057 */
+ --ok:#2ecc71;--prod:#22d3ee;--warn:#f5a623;--bad:#ff4d4f;--hold:#b79cff;}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
 body{display:flex;flex-direction:column;padding:1.2vw;gap:.9vw}
-header{display:flex;align-items:center;gap:1.6vw;min-width:0}
+header{display:flex;align-items:center;gap:1.2vw;min-width:0}
 .title{min-width:0;flex:1 1 auto}
-h1{margin:0;font-size:2.2vw;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.logo{flex:none;height:4.6vw;width:auto;background:#fff;border-radius:.6vw;padding:.25vw .4vw}
+h1{margin:0;font-family:'Big Caslon','Libre Caslon Text',Baskerville,'Palatino Linotype',Georgia,serif;font-size:2.1vw;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 h1+small{display:block;font-size:.95vw;color:var(--mute);letter-spacing:.15em;text-transform:uppercase;white-space:nowrap}
-.live{flex:none;font-size:1.1vw;padding:.3vw .9vw;border-radius:99px;background:#1d3a2a;color:var(--ok)}
+.live{flex:none;font-size:1.1vw;padding:.3vw .9vw;border-radius:99px;background:#0d3a33;color:var(--ok)}
 .live.off{background:#3a1d1d;color:var(--bad)}
 .live.slow{background:#3a2f12;color:var(--warn)}
 .live::before{content:"● "}
 .stats{flex:none;display:flex;gap:.8vw}
-.stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.4vw 1.1vw;text-align:center;min-width:8vw}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.4vw .8vw;text-align:center;min-width:7.2vw}
 .stat b{display:block;font-size:2.8vw;line-height:1.1}
-.stat span{font-size:.95vw;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.stat span{font-size:.9vw;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
 .stat.bad b{color:var(--bad)}.stat.hold b{color:var(--hold)}.stat.ok b{color:var(--ok)}.stat.prod b{color:var(--prod)}
-#clock{flex:none;font-size:1.5vw;color:var(--mute);text-align:right;min-width:8vw}
+#clock{flex:none;font-size:1.3vw;color:var(--mute);text-align:right;min-width:7vw}
 #banner{display:none;background:var(--bad);color:#fff;font-weight:800;font-size:1.6vw;text-align:center;padding:.5vw;border-radius:.6vw}
 main{flex:1;display:grid;gap:.6vw;min-height:0}
 .col{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;display:flex;flex-direction:column;min-width:0;min-height:0}
 .col h2{margin:0;padding:.6vw .7vw;font-size:1.05vw;text-transform:uppercase;letter-spacing:.04em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between;gap:.4vw;min-height:3.3vw;align-items:flex-start}
 .col h2 em{font-style:normal;color:var(--mute);font-weight:800;font-size:1.3vw}
 .cards{padding:.45vw;display:flex;flex-direction:column;gap:.45vw;overflow:hidden;flex:1;min-height:0;position:relative}
-.card{max-height:100%;overflow:hidden;background:#1f2631;border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
+.card{max-height:100%;overflow:hidden;background:var(--card);border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
 .card.prod{border-color:var(--prod)}.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.75}
 .top{font-size:1.7vw;font-weight:800;line-height:1.1;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .sub{display:flex;gap:.4vw;align-items:center;flex-wrap:wrap;min-height:1.3vw}
@@ -38,9 +39,9 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
 .wo{font-size:1vw;color:var(--mute);font-weight:600;margin-right:auto;min-width:0;overflow-wrap:anywhere}
 .clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
 .item{font-size:1.25vw;margin:.15vw 0;line-height:1.15;-webkit-line-clamp:2}
-.bar{height:.6vw;background:#10141a;border-radius:9px;margin:.25vw 0;overflow:hidden}
+.bar{height:.6vw;background:#03182b;border-radius:9px;margin:.25vw 0;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent)}
-.row{max-height:2.6em;overflow:hidden;display:flex;justify-content:space-between;gap:.5vw;font-size:1.1vw;color:#c4cedb;line-height:1.25;overflow-wrap:anywhere}
+.row{max-height:2.6em;overflow:hidden;display:flex;justify-content:space-between;gap:.5vw;font-size:1.1vw;color:#c3d6e8;line-height:1.25;overflow-wrap:anywhere}
 .row .q,.row.q{font-size:1.2vw;font-weight:800;color:var(--text)}
 .row.over{color:var(--bad);font-weight:800}
 .next{font-size:1.1vw;color:#e8edf4;margin-top:.15vw;line-height:1.2;-webkit-line-clamp:2}
@@ -48,9 +49,10 @@ main{flex:1;display:grid;gap:.6vw;min-height:0}
 .empty{color:var(--mute);text-align:center;font-size:1vw;padding-top:1vw;opacity:.6}
 .legend{display:flex;gap:1.6vw;font-size:1.05vw;color:var(--mute);flex-wrap:wrap}
 .legend span::before{content:"";display:inline-block;width:.9vw;height:.9vw;border-radius:2px;margin-right:.4vw;background:var(--c);vertical-align:middle}
-#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(14,17,22,.96);font-size:2.4vw;text-align:center;padding:5vw;z-index:9}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(2,26,47,.96);font-size:2.4vw;text-align:center;padding:5vw;z-index:9}
 </style></head><body>
 <header>
+  <img class="logo" src="/logo-mark.png" alt="">
   <div class="title"><h1 id="name">Production Board</h1><small>Production dashboard</small></div>
   <div class="live off" id="live">Connecting</div>
   <div class="stats" id="stats"></div>

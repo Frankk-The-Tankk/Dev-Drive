@@ -25,14 +25,14 @@ Advance / go back a stage, put on hold, edit any field, create and delete work o
 |---|---|
 | `ADMIN_PIN` | PIN for the update page. With `NODE_ENV=production` (the Docker image sets this) it is **required**, at least 6 characters, not `1234`; the app refuses to start otherwise. Outside production the default `1234` works, for local trials only. |
 | `BOARD_KEY` | Optional. If set, the TV address must end in `/?key=THE_KEY`. Recommended if the server is reachable from the internet. |
-| `BOARD_NAME` | Title on the TV, e.g. your company name. |
+| `BOARD_NAME` | Title on the TV and browser tab. Defaults to `Andrew Electric`. |
 | `STAGES` | Optional comma-separated stage list (last one = shipped). The TV's blue "in production" color is tied to the stage names `Cutting & Prep` and `Fabrication`. Renaming stages on a database that already has jobs leaves those jobs in the "Unknown stage" column until you move them; set this once before go-live. |
 | `DATA_DIR` | Where the database lives. **Must be a persistent disk**, writable by the app user. |
 | `TRUST_PROXY` | Set to `1` when running behind a reverse proxy/load balancer that **appends** to `X-Forwarded-For` (nginx `$proxy_add_x_forwarded_for`, most load balancers), so the PIN lockout and connection limits use each user's real IP (the last entry). Never set it when the app is directly reachable by users. |
 | `TZ` | Time zone for backup file dates, e.g. `America/New_York`. |
 | `PORT` | Defaults to 3000 (8080 in Docker). |
 
-Brand color: change `--accent` at the top of `public/board.html`.
+Branding (from the AE 2026 Logo Guide): navy `#003057` (Pantone 540C) and blue `#0084D5` (Pantone 2173C), set as CSS variables at the top of `public/board.html` and `public/admin.html`. The logo images are `public/logo-mark.png` (TV header, update-page header) and `public/logo.png` (sign-in page); replace those files to rebrand. The guide's fonts (Big Caslon for the name, Gotham for "ELECTRIC") are not bundled; the TV title uses Big Caslon when installed on the TV's computer and falls back to a similar serif font.
 
 ## Run locally
 ```bash

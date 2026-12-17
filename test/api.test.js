@@ -38,6 +38,8 @@ test('health and static pages', async () => {
     assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.equal(r.headers.get('x-frame-options'), 'DENY');
   }
+  const img = await call('/logo-mark.png', { pin: null }); assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal((await json(await call('/api/board', { pin: null }))).name, 'Andrew Electric');
   assert.equal((await call('/etc/passwd', { pin: null })).status, 404);
   assert.equal((await call('/..%2f..%2fserver.js', { pin: null })).status, 404);
 });

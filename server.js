@@ -21,7 +21,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 const BOARD_KEY = process.env.BOARD_KEY || '';
-const BOARD_NAME = process.env.BOARD_NAME || 'Prefabrication';
+const BOARD_NAME = process.env.BOARD_NAME || 'Andrew Electric';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // behind a reverse proxy: use X-Forwarded-For for client IPs
 const STAGES = (process.env.STAGES ||
   'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped')
@@ -310,8 +310,8 @@ const csvCell = v => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
   return `"${s.replace(/"/g, '""')}"`;
 };
-const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js' };
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js', '/logo-mark.png': 'logo-mark.png', '/logo.png': 'logo.png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 const MAX_SSE = 200, MAX_SSE_IP = 40;
 
 // ---- Server ---------------------------------------------------------------
