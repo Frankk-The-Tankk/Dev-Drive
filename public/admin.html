@@ -299,7 +299,7 @@ const same = (a, b) => String(a ?? '') === String(b ?? '');
 $('form').onsubmit = async e => {
   e.preventDefault(); if (BUSY) return;
   const f = $('form'); $('err').textContent = '';
-  if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); $('err').textContent = t('Please fix “{f}”: {m}', { f: bad.previousSibling.textContent.replace(' *', ''), m: bad.validationMessage }); bad.focus(); return; }
+  if (!f.checkValidity()) { const bad = f.querySelector(':invalid'), v = bad.validity; $('err').textContent = t('Please fix “{f}”: {m}', { f: bad.previousSibling.textContent.replace(' *', ''), m: I.lang === 'es' && v.valueMissing ? t('this is required') : I.lang === 'es' && v.rangeUnderflow ? t('must be at least {n}', { n: bad.min }) : bad.validationMessage }); bad.focus(); return; }
   const all = Object.fromEntries(new FormData(f)); all.neta = $('f_neta').checked ? '1' : '0'; all.neta_done = $('f_neta_done').checked ? '1' : '0';
   if (all.stage === STAGES[STAGES.length - 1]) all.hold = '0';   // shipped jobs cannot be on hold
   let body;
@@ -461,11 +461,11 @@ function printLabels(list) {
   if (!list.length) { toast(t('Nothing to print'), true); return; }
   for (const o of list) {
     const url = `${location.origin}/admin?${o.wo ? 'wo=' + encodeURIComponent(o.wo) : 'id=' + o.id}`;
-    const d = el('div', 'label'), t = el('div', 't');
+    const d = el('div', 'label'), tl = el('div', 't');
     const svg = document.createElement('div'); svg.innerHTML = QR.svg(url, { size: 300, margin: 2, ecc: 'M' });
-    t.append(el('div', 'wo', o.wo || o.job), el('div', 'jb', o.wo ? o.job : ''), el('div', 'it', o.item), el('div', 'qt', t('Qty {q}', { q: o.qty }) + (o.due ? t(' · Due {d}', { d: o.due }) : '')));
-    const s = el('small', '', t('Scan to update')); t.append(s);
-    d.append(svg.firstChild, t); root.append(d);
+    tl.append(el('div', 'wo', o.wo || o.job), el('div', 'jb', o.wo ? o.job : ''), el('div', 'it', o.item), el('div', 'qt', t('Qty {q}', { q: o.qty }) + (o.due ? t(' · Due {d}', { d: o.due }) : '')));
+    const s = el('small', '', t('Scan to update')); tl.append(s);
+    d.append(svg.firstChild, tl); root.append(d);
   }
   setTimeout(() => window.print(), 150);
 }

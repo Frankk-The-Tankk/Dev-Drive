@@ -4,7 +4,8 @@
 (function () {
   'use strict';
   const q = new URLSearchParams(location.search).get('lang');
-  let saved = ''; try { saved = localStorage.getItem('lang') || ''; if (q === 'es' || q === 'en') { saved = q; localStorage.setItem('lang', q); } } catch { /* storage blocked: stay in English */ }
+  let saved = ''; try { saved = localStorage.getItem('lang') || ''; } catch { /* storage blocked */ }
+  if (q === 'es' || q === 'en') { saved = q; try { localStorage.setItem('lang', q); } catch { /* storage blocked: the choice lasts for this page only */ } }
   const lang = saved === 'es' ? 'es' : 'en';
 
   const ES = {
@@ -14,8 +15,8 @@
     'Production Board': 'Tablero de producción',
 
     // ---- update page: sign-in and header ----
-    'Shop board': 'Tablero del taller', 'Enter the shop PIN': 'Ingresa el PIN del taller', 'Sign in': 'Entrar', 'Wrong PIN': 'PIN incorrecto',
-    'Update production': 'Actualizar producción', 'Job #': 'N.º de trabajo', 'Filter by job number': 'Filtrar por número de trabajo',
+    'Shop board': 'Tablero del taller', 'Enter the shop PIN': 'Ingresa el PIN del taller', 'Sign in': 'Iniciar sesión', 'Wrong PIN': 'PIN incorrecto',
+    'Update production': 'Actualizar producción', 'Job #': 'Trabajo #', 'Filter by job number': 'Filtrar por número de trabajo',
     'Search job, WO, PM, crew, stage…': 'Buscar trabajo, OT, PM, cuadrilla, etapa…', 'Search shipped jobs…': 'Buscar trabajos enviados…', 'Search': 'Buscar',
     '+ New': '+ Nuevo', 'Tools': 'Herramientas', "Can't reach the server – retrying…": 'Sin conexión con el servidor – reintentando…',
     'Settings': 'Configuración', 'Print labels (jobs shown below)': 'Imprimir etiquetas (trabajos de abajo)', 'Download CSV': 'Descargar CSV',
@@ -34,9 +35,9 @@
     'h:u8': '<b>Etiqueta</b> imprime una etiqueta con código QR. Al escanearla con una tableta se abre ese trabajo aquí.',
 
     // ---- update page: job cards ----
-    'unassigned': 'sin asignar', 'due {d}': 'vence {d}', 'no date': 'sin fecha', ' · Next: {t}': ' · Siguiente: {t}', 'PM {p}': 'PM {p}',
+    'unassigned': 'sin asignar', 'due {d}': 'entrega {d}', 'no date': 'sin fecha', ' · Next: {t}': ' · Siguiente: {t}', 'PM {p}': 'PM {p}',
     'Material {a}/{b}': 'Material {a}/{b}', 'HOLD · ': 'EN ESPERA · ',
-    '◀ Back': '◀ Atrás', 'Advance ▶ {s}': 'Avanzar ▶ {s}', 'Advance': 'Avanzar', 'Release hold': 'Quitar espera', 'Put on hold': 'Poner en espera', 'Edit': 'Editar', 'Label': 'Etiqueta',
+    '◀ Back': '◀ Atrás', 'Advance ▶ {s}': 'Avanzar ▶ {s}', 'Advance': 'Avanzar', 'Release hold': 'Quitar de espera', 'Put on hold': 'Poner en espera', 'Edit': 'Editar', 'Label': 'Etiqueta',
     'Set a delivery date first': 'Primero pon una fecha de entrega',
     'NETA testing is not complete. Tick “NETA testing complete” on this job first.': 'Las pruebas NETA no están completas. Primero marca “Pruebas NETA completas” en este trabajo.',
     'Mark {x} as shipped to site? It will leave the board and move to the Catalog.': '¿Marcar {x} como enviado a obra? Saldrá del tablero y pasará al Catálogo.',
@@ -44,44 +45,44 @@
     'No active work orders. Tap “+ New” to add one.': 'No hay órdenes de trabajo activas. Toca “+ Nuevo” para agregar una.',
     'Active jobs': 'Trabajos activos', 'Catalog (shipped)': 'Catálogo (enviados)',
     'Shipped {d} · {q} pcs': 'Enviado {d} · {q} pzas', 'Open': 'Abrir', 'Reopen': 'Reabrir', 'Put it back on the board': 'Devolverlo al tablero',
-    'Put {x} back on the board in {s}?': '¿Devolver {x} al tablero en {s}?', 'Moved back to the board': 'Devuelto al tablero',
+    'Put {x} back on the board in {s}?': '¿Devolver {x} al tablero en la etapa “{s}”?', 'Moved back to the board': 'Se devolvió al tablero',
     'Nothing in the catalog matches.': 'Nada en el catálogo coincide.', 'Nothing has been shipped to site yet. Shipped jobs appear here.': 'Todavía no se ha enviado nada a obra. Los trabajos enviados aparecen aquí.',
 
     // ---- update page: job form ----
     'New work order': 'Nueva orden de trabajo', 'Edit {x}': 'Editar {x}',
-    'Job number *': 'Número de trabajo *', 'Work order #': 'N.º de orden de trabajo', 'Project manager': 'Gerente de proyecto', 'Assembly *': 'Ensamble *',
+    'Job number *': 'Número de trabajo *', 'Work order #': 'Núm. de orden de trabajo', 'Project manager': 'Gerente de proyecto', 'Assembly *': 'Ensamble *',
     'Qty ordered *': 'Cant. pedida *', 'Qty complete': 'Cant. terminada', 'Stage': 'Etapa', 'Requires NETA testing': 'Requiere pruebas NETA', 'NETA testing complete': 'Pruebas NETA completas',
     'Required delivery (needed to leave Request)': 'Entrega requerida (necesaria para salir de Solicitud)', 'Assigned crew': 'Cuadrilla asignada',
-    'Budget hours': 'Horas presupuestadas', 'Actual hours': 'Horas reales', 'Priority': 'Prioridad', 'On hold / awaiting material': 'En espera / esperando material',
+    'Budget hours': 'Horas presupuestadas', 'Actual hours': 'Horas reales', 'Priority': 'Prioridad', 'On hold / awaiting material': 'En espera / pendiente de material',
     'Next step (shown on TV)': 'Siguiente paso (se ve en la TV)', 'Notes (private, not shown on TV)': 'Notas (privadas, no se ven en la TV)',
-    'Please fix “{f}”: {m}': 'Corrige “{f}”: {m}', 'Saved': 'Guardado', 'Saved. Now add the build sheet and materials below.': 'Guardado. Ahora agrega abajo la hoja de construcción y los materiales.',
-    'Deleted': 'Eliminado', 'Delete {x} ({i}) permanently? This cannot be undone.\n\nTo just remove it from the board, use Advance to {s} instead.': '¿Eliminar {x} ({i}) de forma permanente? No se puede deshacer.\n\nPara solo quitarlo del tablero, usa Avanzar a {s}.',
+    'this is required': 'es obligatorio', 'must be at least {n}': 'debe ser al menos {n}', 'Please fix “{f}”: {m}': 'Corrige “{f}”: {m}', 'Saved': 'Guardado', 'Saved. Now add the build sheet and materials below.': 'Guardado. Ahora agrega abajo la hoja de construcción y los materiales.',
+    'Deleted': 'Eliminado', 'Delete {x} ({i}) permanently? This cannot be undone.\n\nTo just remove it from the board, use Advance to {s} instead.': '¿Eliminar {x} ({i}) de forma permanente? No se puede deshacer.\n\nPara solo quitarlo del tablero, usa Avanzar para pasarlo a “{s}”.',
     'Save the job first, then add the build sheet and material list here.': 'Primero guarda el trabajo; luego agrega aquí la hoja de construcción y la lista de material.',
     'Save': 'Guardar', 'Close': 'Cerrar', 'Delete order': 'Eliminar orden',
 
     // ---- update page: files and materials ----
     'Build sheet and other files': 'Hoja de construcción y otros archivos', 'Choose a file': 'Elegir un archivo', 'Upload file': 'Subir archivo', 'Uploading…': 'Subiendo…',
-    'Download': 'Descargar', 'Remove file': 'Quitar archivo', 'Remove {n}': 'Quitar {n}', 'Remove {n}?': '¿Quitar {n}?',
+    'Download': 'Descargar', 'Remove file': 'Eliminar archivo', 'Remove {n}': 'Quitar {n}', 'Remove {n}?': '¿Eliminar {n}?',
     'No files yet. Upload the build sheet and any drawings or other material here.': 'Aún no hay archivos. Sube aquí la hoja de construcción y los planos u otros documentos.',
-    'Choose a file first': 'Primero elige un archivo', 'That file is over 25 MB': 'Ese archivo pesa más de 25 MB', 'Upload failed': 'No se pudo subir', 'Uploaded': 'Subido',
-    'Material checklist': 'Lista de material', '· {a} of {b} received': '· {a} de {b} recibidos', 'Received: {n}': 'Recibido: {n}', 'Remove': 'Quitar',
+    'Choose a file first': 'Primero elige un archivo', 'That file is over 25 MB': 'Ese archivo pesa más de 25 MB', 'Upload failed': 'No se pudo subir el archivo', 'Uploaded': 'Subido',
+    'Material checklist': 'Lista de material', '· {a} of {b} received': '· Recibidos: {a} de {b}', 'Received: {n}': 'Recibido: {n}', 'Remove': 'Quitar',
     'Mark everything received': 'Marcar todo como recibido',
     'No materials yet. Add them below': 'Aún no hay materiales. Agrégalos abajo', ', or read them from the build sheet.': ', o léelos de la hoja de construcción.', '.': '.',
-    'Material (size, spec, part no.)': 'Material (tamaño, especificación, n.º de parte)', 'Material': 'Material', 'Qty': 'Cant.', 'Quantity': 'Cantidad', 'Add': 'Agregar',
+    'Material (size, spec, part no.)': 'Material (tamaño, especificación, núm. de parte)', 'Material': 'Material', 'Qty': 'Cant.', 'Quantity': 'Cantidad', 'Add': 'Agregar',
     'Add several at once': 'Agregar varios a la vez', 'Add all': 'Agregar todo',
     'One per line. Put the quantity after a |, e.g.\n3/4in EMT conduit, 10 ft | 40\nStrut straps | 80': 'Uno por línea. Pon la cantidad después de un |, p. ej.\nTubo EMT de 3/4 pulg, 10 pies | 40\nAbrazaderas para strut | 80',
-    'Type the material first': 'Primero escribe el material', 'Type at least one line': 'Escribe al menos una línea', '{n} added': '{n} agregados',
+    'Type the material first': 'Primero escribe el material', 'Type at least one line': 'Escribe al menos una línea', '{n} added': 'Agregados: {n}',
     'Which build sheet': 'Cuál hoja de construcción', 'Read the material list from the build sheet': 'Leer la lista de material de la hoja de construcción',
     'Claude reads the PDF and suggests a list. It can miss or misread items, so check it against the build sheet before adding it. The PDF is sent to Anthropic to be read.': 'Claude lee el PDF y sugiere una lista. Puede omitir o leer mal algunos artículos, así que compárala con la hoja de construcción antes de agregarla. El PDF se envía a Anthropic para leerlo.',
     'Reading… this can take up to a minute': 'Leyendo… puede tardar hasta un minuto',
     'No materials were found in that PDF. Type the list in instead.': 'No se encontró material en ese PDF. Escribe la lista a mano.',
-    'Include {n}': 'Incluir {n}', 'Add checked items to the checklist': 'Agregar los marcados a la lista', 'Discard': 'Descartar', '{n} materials added': '{n} materiales agregados',
-    'Suggested from the build sheet ({n} items). Fix or untick anything that is wrong, then add them.': 'Sugerido de la hoja de construcción ({n} artículos). Corrige o desmarca lo que esté mal y luego agrégalos.',
+    'Include {n}': 'Incluir {n}', 'Add checked items to the checklist': 'Agregar los marcados a la lista', 'Discard': 'Descartar', '{n} materials added': 'Materiales agregados: {n}',
+    'Suggested from the build sheet ({n} items). Fix or untick anything that is wrong, then add them.': 'Sugerido de la hoja de construcción (artículos: {n}). Corrige o desmarca lo que esté mal y luego agrégalos.',
 
     // ---- update page: settings ----
     'Company / board name (shown on the TV)': 'Nombre de la empresa / tablero (se ve en la TV)', 'TV: seconds per page when a column is full': 'TV: segundos por página cuando una columna está llena',
-    'Turn cards amber this many days before due': 'Poner las tarjetas en ámbar estos días antes de la entrega',
-    'Stages, in workflow order': 'Etapas, en orden del flujo',
+    'Turn cards amber this many days before due': 'Tarjetas en ámbar: días antes de la entrega',
+    'Stages, in workflow order': 'Etapas, en el orden del flujo de trabajo',
     'Renaming a stage renames it on every job. Tick the stages where work is actively being done: those cards show cyan on the TV. The final stage is where jobs leave the board and go to the Catalog. Adding or removing stages is done by IT.': 'Al cambiar el nombre de una etapa, cambia en todos los trabajos. Marca las etapas donde se está trabajando activamente: esas tarjetas se ven en cian en la TV. La última etapa es donde los trabajos salen del tablero y pasan al Catálogo. Agregar o quitar etapas lo hace TI.',
     'Save settings': 'Guardar configuración', 'Settings saved': 'Configuración guardada', 'Change the shop PIN': 'Cambiar el PIN del taller',
     'Everyone signed in on another tablet will be asked to sign in again with the new PIN. 6 or more characters.': 'A todos los que tengan sesión en otra tableta se les pedirá iniciar sesión con el PIN nuevo. 6 caracteres o más.',
@@ -102,15 +103,15 @@
     'Work order {w} was not found': 'No se encontró la orden de trabajo {w}',
 
     // ---- TV board ----
-    'Production dashboard': 'Panel de producción', 'Connecting': 'Conectando', 'Live': 'En vivo', 'Updates delayed': 'Actualizaciones retrasadas', 'Reconnecting': 'Reconectando',
+    'Production dashboard': 'Panel de producción', 'Connecting': 'Conectando', 'Live': 'En vivo', 'Updates delayed': 'Con retraso', 'Reconnecting': 'Reconectando',
     'Active': 'Activos', 'In production': 'En producción', 'Ready to ship': 'Por enviar', 'Overdue': 'Atrasados', 'On hold': 'En espera',
-    'On schedule': 'A tiempo', 'Due within 2 days': 'Entrega en 2 días', 'On hold / awaiting material': 'En espera / esperando material',
-    'Due today': 'Entrega hoy', 'Due within {n} day': 'Entrega en {n} día', 'Due within {n} days': 'Entrega en {n} días', 'Shipped to site in the last 7 days: {n}': 'Enviados a obra en los últimos 7 días: {n}',
+    'On schedule': 'A tiempo', 'Due within 2 days': 'Entrega en 2 días o menos', 'On hold / awaiting material': 'En espera / pendiente de material',
+    'Due today': 'Entrega hoy', 'Due within {n} day': 'Entrega en {n} día o menos', 'Due within {n} days': 'Entrega en {n} días o menos', 'Shipped to site in the last 7 days: {n}': 'Enviados a obra en los últimos 7 días: {n}',
     'OVERDUE {n}d': 'ATRASADO {n}d', '{a} / {b} h': '{a} / {b} h', ' · OVER': ' · EXCEDIDO', '✓ Material {a}/{b}': '✓ Material {a}/{b}', '▢ Material {a}/{b}': '▢ Material {a}/{b}',
     'Due TODAY': 'Entrega HOY', 'Due {d}': 'Entrega {d}', '⏸ ON HOLD': '⏸ EN ESPERA', 'Next: {t}': 'Siguiente: {t}',
-    'page {i}/{n} · {t} jobs': 'página {i}/{n} · {t} trabajos', '⚠ Unknown stage': '⚠ Etapa desconocida',
+    'page {i}/{n} · {t} jobs': 'pág. {i}/{n} · {t}', '⚠ Unknown stage': '⚠ Etapa desconocida',
     'This board needs its access key.\nCheck the address on this TV includes ?key=…': 'Este tablero necesita su clave de acceso.\nRevisa que la dirección de esta TV incluya ?key=…',
-    '⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update {t})': '⚠ SIN CONEXIÓN CON EL SERVIDOR — ESTA PANTALLA PUEDE ESTAR DESACTUALIZADA (última actualización {t})',
+    '⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update {t})': '⚠ SIN CONEXIÓN — LA PANTALLA PUEDE ESTAR DESACTUALIZADA (últ. act. {t})',
     'Andrew Electric – Shop Board': 'Andrew Electric – Tablero del taller',
   };
   // The ten standard stage names. A stage the shop has renamed is shown exactly as they typed it.
@@ -143,38 +144,40 @@
     'Request body must be a JSON object': 'El cuerpo de la solicitud debe ser un objeto JSON',
   };
   const ERR_RE = [
-    [/^(.+) is required$/, (m, f) => `${I.label(f)} es obligatorio`],
-    [/^(.+) is too long \(max (\d+) characters\)$/, (m, f, n) => `${I.label(f)} es demasiado largo (máx. ${n} caracteres)`],
-    [/^(.+) must be a number from (.+) to (.+)$/, (m, f, a, b) => `${I.label(f)} debe ser un número de ${a} a ${b}`],
-    [/^(.+) must be a whole number from (.+) to (.+)$/, (m, f, a, b) => `${I.label(f)} debe ser un número entero de ${a} a ${b}`],
-    [/^(.+) must be a whole number$/, (m, f) => `${I.label(f)} debe ser un número entero`],
-    [/^(.+) must be text$/, (m, f) => `${I.label(f)} debe ser texto`],
-    [/^(.+) must be yes or no$/, (m, f) => `${I.label(f)} debe ser sí o no`],
+    [/^(.+) is required$/, (m, f) => `${I.label(f)}: campo obligatorio`],
+    [/^(.+) is too long \(max (\d+) characters\)$/, (m, f, n) => `${I.label(f)}: demasiado largo (máx. ${n} caracteres)`],
+    [/^(.+) must be a number from (.+) to (.+)$/, (m, f, a, b) => `${I.label(f)}: debe ser un número de ${a} a ${b}`],
+    [/^(.+) must be a whole number from (.+) to (.+)$/, (m, f, a, b) => `${I.label(f)}: debe ser un número entero de ${a} a ${b}`],
+    [/^(.+) must be a whole number$/, (m, f) => `${I.label(f)}: debe ser un número entero`],
+    [/^(.+) must be text$/, (m, f) => `${I.label(f)}: debe ser texto`],
+    [/^(.+) must be yes or no$/, (m, f) => `${I.label(f)}: debe ser sí o no`],
     [/^Work order number (.+) is already used by another order$/, (m, w) => `El número de orden de trabajo ${w} ya lo usa otra orden`],
     [/^There must be exactly (\d+) stages \(adding or removing stages is done by IT\)$/, (m, n) => `Debe haber exactamente ${n} etapas (agregar o quitar etapas lo hace TI)`],
     [/^File too large \(max (\d+) MB\)$/, (m, n) => `Archivo demasiado grande (máx. ${n} MB)`],
     [/^Error (\d+)$/, (m, n) => `Error ${n}`],
     [/^This job is marked as not needing NETA testing, so it can't be put in (.+)\. Tick "Requires NETA testing" first\.$/, (m, s) => `Este trabajo está marcado como sin pruebas NETA, así que no se puede poner en ${I.stage(s)}. Primero marca “Requiere pruebas NETA”.`],
-    [/^This job requires NETA testing\. Tick "NETA testing complete" before it moves past (.+); to change NETA on a job already past it, move it back first\.$/, (m, s) => `Este trabajo requiere pruebas NETA. Marca “Pruebas NETA completas” antes de pasar de ${I.stage(s)}; para cambiar NETA en un trabajo que ya la pasó, devuélvelo primero.`],
+    [/^This job requires NETA testing\. Tick "NETA testing complete" before it moves past (.+); to change NETA on a job already past it, move it back first\.$/, (m, s) => `Este trabajo requiere pruebas NETA. Marca “Pruebas NETA completas” antes de pasar de ${I.stage(s)}. Para cambiar NETA en un trabajo que ya pasó esa etapa, primero devuélvelo.`],
     [/^Could not reach the reading service \((.+)\)\. Type the list in, or try again\.$/, () => 'No se pudo contactar el servicio de lectura. Escribe la lista a mano o inténtalo de nuevo.'],
     [/^The reading service refused the request \(HTTP (\d+)\)\./, (m, n) => `El servicio de lectura rechazó la solicitud (HTTP ${n}). Pide a TI que revise la clave de API y el acceso a la red.`],
   ];
-  const LABEL_ES = { 'Project manager': 'Gerente de proyecto', 'Job number': 'El número de trabajo', 'Work order': 'La orden de trabajo', 'Crew': 'La cuadrilla', 'Assembly': 'El ensamble', 'Jobsite': 'La obra',
-    'Next step': 'El siguiente paso', 'Notes': 'Las notas', 'Quantity': 'La cantidad', 'Quantity complete': 'La cantidad terminada', 'Budget hours': 'Las horas presupuestadas', 'Actual hours': 'Las horas reales',
-    'Delivery date': 'La fecha de entrega', 'Stage': 'La etapa', 'On hold': 'En espera', 'NETA testing': 'Pruebas NETA', 'NETA complete': 'Pruebas NETA completas', 'Priority': 'La prioridad', 'Project manager ': 'El gerente de proyecto' };
+  const LABEL_ES = { 'Project manager': 'Gerente de proyecto', 'Job number': 'Número de trabajo', 'Work order': 'Orden de trabajo', 'Crew': 'Cuadrilla', 'Assembly': 'Ensamble', 'Jobsite': 'Obra',
+    'Next step': 'Siguiente paso', 'Notes': 'Notas', 'Quantity': 'Cantidad', 'Quantity complete': 'Cantidad terminada', 'Budget hours': 'Horas presupuestadas', 'Actual hours': 'Horas reales',
+    'Delivery date': 'Fecha de entrega', 'Stage': 'Etapa', 'On hold': 'En espera', 'NETA testing': 'Pruebas NETA', 'NETA complete': 'Pruebas NETA completas', 'Priority': 'Prioridad',
+    'Seconds per page': 'Segundos por página', '"Due soon" days': 'Días de aviso de entrega' };
 
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const fill = (s, v) => v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)) : s;
   const I = {
-    lang, loc: lang === 'es' ? 'es' : 'en-US',
+    lang, loc: lang === 'es' ? 'es-US' : undefined,   // undefined = the browser's own format, as before
     // t('English text with {slots}', { slots: value })
-    t(s, v) { return fill(lang === 'es' && ES[s] !== undefined ? ES[s] : s, v); },
+    t(s, v) { return fill(lang === 'es' && has(ES, s) ? ES[s] : s, v); },
     // the display name of a stage (only the ten standard names are translated)
-    stage(n) { return lang === 'es' && STAGE_ES[n] ? STAGE_ES[n] : (lang === 'es' && ES[n] !== undefined ? ES[n] : n); },
-    label(f) { return LABEL_ES[f] || f; },
+    stage(n) { return lang === 'es' && has(STAGE_ES, n) ? STAGE_ES[n] : (lang === 'es' && has(ES, n) ? ES[n] : n); },
+    label(f) { return has(LABEL_ES, f) ? LABEL_ES[f] : f; },
     // a message from the server
     err(m) {
       if (lang !== 'es' || typeof m !== 'string') return m;
-      if (ERR_ES[m]) return ERR_ES[m];
+      if (has(ERR_ES, m)) return ERR_ES[m];
       for (const [re, fn] of ERR_RE) { const x = re.exec(m); if (x) return fn(...x); }
       return m;
     },
@@ -196,13 +199,13 @@
     for (let n; (n = W.nextNode());) nodes.push(n);
     for (const n of nodes) {
       if (/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) continue;
-      const k = norm(n.nodeValue); if (!k || ES[k] === undefined) continue;
+      const k = norm(n.nodeValue); if (!k || !has(ES, k)) continue;
       n.nodeValue = n.nodeValue.replace(k, ES[k]);
     }
-    for (const e of document.querySelectorAll('[data-h]')) { const h = ES['h:' + e.dataset.h]; if (h) e.innerHTML = h; }
+    for (const e of document.querySelectorAll('[data-h]')) { const h = has(ES, 'h:' + e.dataset.h) && ES['h:' + e.dataset.h]; if (h) e.innerHTML = h; }
     for (const a of ['placeholder', 'aria-label', 'title', 'alt'])
-      for (const e of document.querySelectorAll('[' + a + ']')) { const v = e.getAttribute(a); if (ES[v] !== undefined) e.setAttribute(a, ES[v]); }
-    if (ES[document.title] !== undefined) document.title = ES[document.title];
+      for (const e of document.querySelectorAll('[' + a + ']')) { const v = e.getAttribute(a); if (v && has(ES, v)) e.setAttribute(a, ES[v]); }
+    if (has(ES, document.title)) document.title = ES[document.title];
   };
   I.button = function (b) { b.textContent = lang === 'es' ? 'English' : 'Español'; b.title = lang === 'es' ? 'Switch to English' : 'Cambiar a español'; b.setAttribute('aria-label', b.title); b.onclick = I.toggle; };
 })();

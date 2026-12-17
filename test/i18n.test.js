@@ -65,3 +65,16 @@ test('server messages are translated, including ones with numbers', () => {
   assert.match(es.err('There must be exactly 10 stages (adding or removing stages is done by IT)'), /10 etapas/);
   assert.strictEqual(es.err('Something new'), 'Something new');
 });
+
+test('lookups ignore Object prototype names', () => {
+  const es = load('es').I;
+  assert.strictEqual(es.stage('constructor'), 'constructor');
+  assert.strictEqual(es.t('toString'), 'toString');
+  assert.strictEqual(es.err('hasOwnProperty'), 'hasOwnProperty');
+});
+
+test('server field labels read correctly with no gendered article', () => {
+  const es = load('es').I;
+  assert.strictEqual(es.err('Crew is required'), 'Cuadrilla: campo obligatorio');
+  assert.strictEqual(es.err('Seconds per page must be a whole number from 3 to 120'), 'Segundos por página: debe ser un número entero de 3 a 120');
+});
