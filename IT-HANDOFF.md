@@ -7,10 +7,11 @@ Node 22.13+ app, **no npm dependencies**, data in one SQLite file. Features and 
 
 - [ ] Build from the `Dockerfile` (Node 22, runs as the unprivileged `node` user) or run `node server.js` on Node >= 22.13.
       **The image build has not been tested by the developer** (no Docker daemon was available); please build it and run the acceptance tests in section 7.
-- [ ] **Persistent disk** mounted at `DATA_DIR` (Docker default `/data`), **writable by uid 1000** (`chown 1000:1000` for bind mounts / cloud disks). Holds `shop.db` and `backups/`. If it is not writable the app exits with a clear message in the log.
+- [ ] **Persistent disk** mounted at `DATA_DIR` (Docker default `/data`), **writable by uid 1000** (`chown 1000:1000` for bind mounts / cloud disks). Holds `shop.db`, `backups/` and `files/` (uploaded build sheets and other job files). If it is not writable the app exits with a clear message in the log.
 - [ ] Environment variables:
   - `ADMIN_PIN` (required when `NODE_ENV=production`, which the Dockerfile sets: the container exits immediately if it is missing, `1234` or shorter than 6 characters; outside production the default `1234` is accepted for local trials only)
   - `BOARD_NAME`, `BOARD_KEY` (recommended if internet-reachable), `TZ`
+  - `ANTHROPIC_API_KEY` (optional: lets the PM have a material list read from a build sheet PDF; needs outbound HTTPS to `api.anthropic.com`; the PDF leaves the building to be read, so get approval first. Leave unset to switch the feature off)
   - `TRUST_PROXY=1` **if (and only if) a reverse proxy sits in front** (see section 3)
   - `RESET_ADMIN_PIN=1` only for recovery (see section 4)
   - `NODE_ENV=production` (set in the Dockerfile), `PORT`, `DATA_DIR`
@@ -57,6 +58,7 @@ Not built in (decide whether this matters for your environment):
 
 ## 4. Backups and recovery
 
+- **Uploaded files are NOT in these database backups.** Back up `DATA_DIR/files/` as well (disk snapshot or copy). Material checklists are in the database.
 - Hourly refresh of `DATA_DIR/backups/shop-YYYY-MM-DD.db` (date in the server's `TZ`, so set `TZ`); newest 14 days kept; written to a temp file and renamed so a partial backup never replaces a good one.
 - These sit on the same disk as the database. Also snapshot the volume or copy the folder off-box.
 - Restore: stop the app, **first copy the current `shop.db` and the `backups/` folder aside**, copy the chosen backup over `DATA_DIR/shop.db` (remove `shop.db-wal` / `shop.db-shm` if present), start the app. The app does not overwrite today's backup at startup, but it does at the next hourly refresh, so keep your aside-copy until you are satisfied.
@@ -64,6 +66,7 @@ Not built in (decide whether this matters for your environment):
 - **Settings screen data** (board name, stage names, in-production stages, timings, and the salted hash of a PIN changed in the app) lives in the same database, so it is in every backup and restore. Once saved, these override `BOARD_NAME`, `STAGES` and `ADMIN_PIN`; those variables only supply starting values.
 - **Forgotten PIN:** start the app once with `RESET_ADMIN_PIN=1` (log shows a WARN). That deletes the PIN saved in the app so `ADMIN_PIN` applies again. Remove the variable and restart. `ADMIN_PIN` must still be a strong value in production.
 - Upgrades: the app adds any new database columns automatically at startup and repairs older rows (NULL values, historic shipped jobs). Take a backup before upgrading anyway.
+- Stage names from the earlier 8-stage version are converted automatically (old names map to the new ones); a saved stage list with a different length is discarded with a log warning.
 - `STAGES` changes: renaming or removing stages on a database that already holds jobs leaves those jobs in an "⚠ Unknown stage" column on the TV (and a warning in the log) until someone moves them. Decide the stage list before go-live.
 
 ## 5. Operations
@@ -80,7 +83,7 @@ Mini PC on HDMI; Chrome/Edge in full screen (F11) / kiosk on `https://HOST/?key=
 
 1. `/healthz` returns `ok`; `/admin` rejects a wrong PIN and accepts the right one; 5 wrong PINs from one machine are locked out for a minute.
 2. Create a work order on a tablet; it appears on the TV within ~2 s without refreshing.
-3. Advance it through every stage to Shipped; it moves columns, stays in Shipped for 24 h, then drops off the TV.
+3. Advance it through every stage to Shipped to Site; it moves columns, then leaves the TV at once and appears under the Catalog tab (search finds it). A job without "Requires NETA testing" skips NETA Testing; a job with it stops there. A job cannot leave Request without a delivery date.
 4. Put it on hold: purple, counted under "On hold". Give it a past due date: red, "OVERDUE", counted under "Overdue".
 5. `curl https://HOST/api/board` (with `?key=` if set) shows no `notes` field.
 6. Restart the container; data is still there (persistent disk). `docker stop` returns promptly (clean SIGTERM).
@@ -88,8 +91,9 @@ Mini PC on HDMI; Chrome/Edge in full screen (F11) / kiosk on `https://HOST/?key=
 8. A backup file exists in `DATA_DIR/backups`.
 9. Print a label from `/admin` ("Label"), scan it with a tablet: it opens that work order.
 10. Open Tools → Settings on a tablet: rename a stage and change the board name; the TV updates within seconds and jobs stay in the renamed column. Change the PIN; a second tablet is asked to sign in again, and the new PIN still works after a container restart.
-11. Run `npm test` from a checkout (Node 22.13+): all tests should pass.
+11. Upload a PDF to a job, add materials, tick one as received: the TV card shows "Material 1/N". Restart the container: files and checklist are still there. If `ANTHROPIC_API_KEY` is set, "Read the material list from the build sheet" returns a suggested list that is only saved after the PM clicks Add.
+12. Run `npm test` from a checkout (Node 22.13+): all tests should pass.
 
 ## 8. Known limits (v1)
 
-Single shared PIN, single site, no inventory/BOM, no Revit/BIM integration, no email/SMS alerts, no change history. Tested with 18 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.
+Single shared PIN, single site, no inventory, no Revit/BIM integration (the material list is a checklist per job, and the automatic reader can miss or misread items: the PM must check it), no virus scanning of uploaded files (they are only ever downloaded, never opened by the server), no Revit/BIM integration, no email/SMS alerts, no change history. Tested with 24 automated API tests (`npm test`) plus scripted browser walkthroughs of the TV board and update page (including 60+ jobs on screen, offline/recovery, label printing and scanning); no formal load testing and the Docker image itself has not been built by the developer.
