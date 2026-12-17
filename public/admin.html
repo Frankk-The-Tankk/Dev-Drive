@@ -38,6 +38,12 @@ label.chk input{width:auto;min-height:0}
 #settingsform.show{display:block}
 #settingsform h4{margin:14px 0 4px}
 .srow{display:flex;gap:10px;align-items:center;margin:6px 0}.srow .n{width:1.6em;color:var(--mute);text-align:right}.srow input[type=text]{flex:1}.srow label.chk{margin:0;white-space:nowrap}
+.tabs{display:flex;gap:8px;margin:10px 0 0}.tabs button{flex:1;max-width:240px}.tabs button.on{background:var(--navy);color:#fff}
+#detail{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}#detail h4{margin:14px 0 6px}
+.mrow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #eef1f6}.mrow input[type=checkbox]{width:26px;height:26px;min-height:0;flex:none}
+.mrow .mn{flex:1;min-width:0;overflow-wrap:anywhere}.mrow .mn.got{color:var(--mute);text-decoration:line-through}.mrow .mq{color:var(--mute);font-size:14px;white-space:nowrap}
+.mrow button{padding:4px 10px;min-height:36px}.mrow input[type=text]{flex:1;min-width:0}.mrow input.q{flex:0 0 90px}
+.pill.mat{background:#fff3cd;color:#664d03}.pill.mat.got{background:#e3f4e8;color:var(--ok)}.pill.neta{background:#dff1fb;color:#04557f}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:10px;z-index:20;display:none;max-width:90vw}
 #toast.err{background:var(--bad)}
 #net{display:none;background:#fff3cd;color:#664d03;padding:8px 14px;text-align:center;font-weight:600}
@@ -73,14 +79,33 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <div class="row" style="margin-top:8px"><button class="sec" id="settingsbtn">Settings</button><button class="sec" id="labelall">Print labels (jobs shown below)</button><button class="sec" id="csv">Download CSV</button>
     <a id="tvlink" href="/" target="_blank"><button class="sec" type="button">Open TV view</button></a><button class="sec" id="out">Sign out</button></div></details>
   <details><summary>How to use this page</summary><ol>
-    <li>Find the job (search by job number, work order or crew).</li>
-    <li>When a job finishes its current stage, tap <b>Advance ▶</b>. The TV updates within a second or two.</li>
+    <li>Find the job (search by job number, work order, PM or crew).</li>
+    <li>When a job finishes its current stage, tap <b>Advance ▶</b>. The TV updates within a second or two. A job needs a delivery date before it can leave <b>Request</b>.</li>
+    <li>Open <b>Edit</b> to upload the build sheet, build the <b>material checklist</b> and tick material off as it arrives.</li>
+    <li>Tick <b>Requires NETA testing</b> on jobs that need it. Jobs without it skip the NETA step.</li>
+    <li>Jobs shipped to site leave the board and move to the <b>Catalog</b> tab.</li>
     <li>Use <b>Edit</b> to change quantity complete, hours, crew, due date and the <b>Next step</b> text that shows on the TV.</li>
     <li>Waiting on material? Tap <b>Put on hold</b> and write why in <b>Next step</b>.</li>
     <li><b>Label</b> prints a QR sticker. Scanning it with a tablet opens that job here.</li></ol></details>
   <form id="form" novalidate><h3 id="ftitle">New work order</h3><div class="grid"></div>
+    <div id="detail">
+      <p class="sub" id="d_hint">Save the job first, then add the build sheet and material list here.</p>
+      <div id="d_body" hidden>
+        <h4>Build sheet and other files</h4>
+        <div id="files"></div>
+        <div class="row"><input type="file" id="f_up" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.xlsx,.xls,.docx,.doc,.dwg,.dxf" aria-label="Choose a file" style="flex:1 1 220px"><button type="button" class="sec" id="f_upbtn">Upload file</button></div>
+        <h4>Material checklist <span class="sub" id="m_sum"></span></h4>
+        <div id="mats"></div>
+        <div class="row" style="margin-top:8px"><input id="m_name" placeholder="Material (size, spec, part no.)" aria-label="Material" maxlength="160" style="flex:3 1 200px"><input id="m_qty" placeholder="Qty" aria-label="Quantity" maxlength="40" style="flex:1 1 80px"><button type="button" class="sec" id="m_add">Add</button></div>
+        <details><summary>Add several at once</summary><textarea id="m_bulk" rows="5" placeholder="One per line. Put the quantity after a |, e.g.&#10;3/4in EMT conduit, 10 ft | 40&#10;Strut straps | 80"></textarea>
+          <div class="row" style="margin-top:6px"><button type="button" class="sec" id="m_bulkadd">Add all</button></div></details>
+        <div id="m_ex" style="display:none;margin-top:10px"><div class="row"><select id="m_exfile" aria-label="Which build sheet" style="flex:1 1 200px"></select><button type="button" class="sec" id="m_exgo">Read the material list from the build sheet</button></div>
+          <p class="sub">Claude reads the PDF and suggests a list. It can miss or misread items, so check it against the build sheet before adding it. The PDF is sent to Anthropic to be read.</p></div>
+        <div id="m_review"></div>
+      </div>
+    </div>
     <div id="err" role="alert"></div>
-    <div class="row"><button type="submit" id="save">Save</button><button type="button" class="sec" id="cancel">Cancel</button>
+    <div class="row"><button type="submit" id="save">Save</button><button type="button" class="sec" id="cancel">Close</button>
       <button type="button" class="del" id="delete" style="margin-left:auto">Delete order</button></div></form>
   <form id="settingsform" novalidate>
     <h3>Settings</h3>
@@ -88,10 +113,9 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
       <div><label for="s_name">Company / board name (shown on the TV)</label><input id="s_name" maxlength="60"></div>
       <div><label for="s_page">TV: seconds per page when a column is full</label><input id="s_page" type="number" min="3" max="120" step="1"></div>
       <div><label for="s_soon">Turn cards amber this many days before due</label><input id="s_soon" type="number" min="0" max="14" step="1"></div>
-      <div><label for="s_ship">Keep shipped jobs on the TV for (hours)</label><input id="s_ship" type="number" min="1" max="720" step="1"></div>
     </div>
     <h4>Stages, in workflow order</h4>
-    <p class="sub">Renaming a stage renames it on every job. Tick the stages where work is actively being done: those cards show cyan on the TV. Adding or removing stages is done by IT.</p>
+    <p class="sub">Renaming a stage renames it on every job. Tick the stages where work is actively being done: those cards show cyan on the TV. The final stage is where jobs leave the board and go to the Catalog. Adding or removing stages is done by IT.</p>
     <div id="s_stages"></div>
     <div id="s_err" role="alert"></div>
     <div class="row" style="margin-top:8px"><button type="submit" id="s_save">Save settings</button><button type="button" class="sec" id="s_close">Close</button></div>
@@ -106,7 +130,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <h4>System</h4><div id="s_info" class="sub"></div>
     <p class="sub">The web address, HTTPS, the data disk, backups and the TV access key are controlled by IT.</p>
   </form>
-  <label class="chk"><input type="checkbox" id="showdone"> Show shipped orders</label>
+  <div class="tabs"><button type="button" id="tab_active" class="on">Active jobs</button><button type="button" id="tab_cat" class="sec">Catalog (shipped)</button></div>
   <div id="list"></div>
 </div></div>
 <div id="labels"></div>
@@ -115,13 +139,13 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <script>
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false;
+let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], FILES = [];
 
 const FIELDS = [
-  ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }],
+  ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }], ['pm', 'Project manager', 'text', { maxlength: 60 }],
   ['item', 'Assembly *', 'text', { required: 1, maxlength: 120 }], ['qty', 'Qty ordered *', 'number', { required: 1, min: 1, step: 1 }],
-  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'],
-  ['due', 'Required delivery', 'date'], ['crew', 'Assigned crew', 'text', { maxlength: 60 }],
+  ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'], ['neta', 'Requires NETA testing', 'chk'],
+  ['due', 'Required delivery (needed to leave Request)', 'date'], ['crew', 'Assigned crew', 'text', { maxlength: 60 }],
   ['budget_hours', 'Budget hours', 'number', { min: 0, step: 'any' }], ['actual_hours', 'Actual hours', 'number', { min: 0, step: 'any' }],
   ['priority', 'Priority', 'sel01', { 0: 'Normal', 1: 'RUSH' }], ['hold', 'On hold / awaiting material', 'sel01', { 0: 'No', 1: 'Yes' }],
   ['next_step', 'Next step (shown on TV)', 'text', { maxlength: 160 }], ['notes', 'Notes (private, not shown on TV)', 'text', { maxlength: 1000 }],
@@ -142,11 +166,12 @@ function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidd
 
 async function load() {
   try {
-    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw();
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw();
     const p = new URLSearchParams(location.search);
     if (!ONCE && (p.get('wo') || p.get('id'))) {
       ONCE = true; const wo = p.get('wo'), id = p.get('id');
-      const o = ORDERS.find(x => wo ? x.wo === wo : String(x.id) === id);
+      let o = ORDERS.find(x => wo ? x.wo === wo : String(x.id) === id);
+      if (!o && wo) { try { o = (await api('catalog?q=' + encodeURIComponent(wo))).orders.find(x => x.wo === wo); } catch { /* not found below */ } }   // a label on a shipped job
       if (o) { $('filter').value = o.wo || o.job; draw(); openForm(o); } else toast(`Work order ${wo || '#' + id} was not found`, true);
     }
   } catch (e) {
@@ -157,57 +182,110 @@ async function load() {
 }
 const days = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return null; const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(d + 'T00:00:00') - t) / 864e5); };
 
-function sorted(list, last) {
-  return list.slice().sort((a, b) => (a.stage === last) - (b.stage === last) || b.priority - a.priority ||
-    (a.due || '9999').localeCompare(b.due || '9999') || b.id - a.id);
-}
-function visible() {
-  const f = $('filter').value.trim().toLowerCase(), last = STAGES[STAGES.length - 1];
-  return sorted(ORDERS.filter(o => ($('showdone').checked || o.stage !== last || f) &&
-    [o.job, o.wo, o.item, o.crew, o.stage, o.next_step].join(' ').toLowerCase().includes(f)), last);
+const step = (o, dir) => { let j = STAGES.indexOf(o.stage) + dir; while (j >= 0 && j < STAGES.length && STAGES[j] === NETA && !o.neta) j += dir; return STAGES[j]; };   // jobs without NETA skip that stage
+function sorted(list) { return list.slice().sort((a, b) => b.priority - a.priority || (a.due || '9999').localeCompare(b.due || '9999') || b.id - a.id); }
+const hay = o => [o.job, o.wo, o.item, o.crew, o.pm, o.stage, o.next_step].join(' ').toLowerCase();
+function visible() { const f = $('filter').value.trim().toLowerCase(); return sorted(ORDERS.filter(o => hay(o).includes(f))); }
+function pills(o) {
+  const out = [];
+  if (o.priority) out.push(el('span', 'pill', 'RUSH'));
+  if (o.neta) out.push(el('span', 'pill neta', 'NETA'));
+  if (o.mat_total > 0) out.push(el('span', 'pill mat' + (o.mat_got >= o.mat_total ? ' got' : ''), `Material ${o.mat_got}/${o.mat_total}`));
+  if (o.file_count > 0) out.push(el('span', 'pill', '📎 ' + o.file_count));
+  return out;
 }
 function draw() {
-  const last = STAGES[STAGES.length - 1], list = visible();
+  if (VIEW === 'catalog') return drawCatalog();
+  const list = visible();
   const rows = list.map(o => {
-    const i = STAGES.indexOf(o.stage), d = days(o.due), late = o.stage !== last && d !== null && d < 0;
-    const c = el('div', 'order' + (o.hold ? ' hold' : '') + (late ? ' late' : '') + (o.stage === last ? ' done' : ''));
+    const i = STAGES.indexOf(o.stage), d = days(o.due), late = d !== null && d < 0;
+    const c = el('div', 'order' + (o.hold ? ' hold' : '') + (late ? ' late' : ''));
     const r = el('div', 'row'), t = el('div', 'grow');
     t.append(el('div', 'title', `${o.job}${o.wo ? ' · ' + o.wo : ''} — ${o.item}`),
-      el('div', 'sub', `${o.qty_done}/${o.qty} · ${o.crew || 'unassigned'} · ${o.due ? 'due ' + o.due : 'no date'}${o.next_step ? ' · Next: ' + o.next_step : ''}`));
-    r.append(t); if (late) r.append(el('span', 'pill late', 'OVERDUE')); if (o.priority) r.append(el('span', 'pill', 'RUSH'));
+      el('div', 'sub', `${o.qty_done}/${o.qty} · ${o.pm ? 'PM ' + o.pm + ' · ' : ''}${o.crew || 'unassigned'} · ${o.due ? 'due ' + o.due : 'no date'}${o.next_step ? ' · Next: ' + o.next_step : ''}`));
+    r.append(t); if (late) r.append(el('span', 'pill late', 'OVERDUE')); r.append(...pills(o));
     r.append(el('span', 'pill', (o.hold ? 'HOLD · ' : '') + o.stage)); c.append(r);
     const b = el('div', 'row'); b.style.marginTop = '8px';
-    const back = el('button', 'sec', '◀ Back'); back.disabled = i <= 0; back.onclick = () => patch(o.id, { stage: STAGES[i - 1] }, back);
-    const adv = el('button', '', i < STAGES.length - 1 ? 'Advance ▶ ' + STAGES[i + 1] : STAGES[STAGES.length - 1]); adv.disabled = i < 0 || i >= STAGES.length - 1; adv.onclick = () => patch(o.id, { stage: STAGES[i + 1] }, adv);
-    const hold = el('button', 'sec', o.hold ? 'Release hold' : 'Put on hold'); hold.disabled = o.stage === last; hold.onclick = () => patch(o.id, { hold: o.hold ? 0 : 1 }, hold);
+    const prev = step(o, -1), next = step(o, 1);
+    const back = el('button', 'sec', '◀ Back'); back.disabled = i <= 0 || !prev; back.onclick = () => patch(o.id, { stage: prev }, back);
+    const adv = el('button', '', next ? 'Advance ▶ ' + next : 'Advance'); adv.disabled = i < 0 || !next;
+    adv.onclick = () => {
+      if (i === 0 && !o.due) { toast('Set a delivery date first', true); openForm(o); setTimeout(() => $('f_due') && $('f_due').focus(), 400); return; }
+      if (next === STAGES[STAGES.length - 1] && !confirm(`Mark ${o.wo || o.job} as shipped to site? It will leave the board and move to the Catalog.`)) return;
+      patch(o.id, { stage: next }, adv);
+    };
+    const hold = el('button', 'sec', o.hold ? 'Release hold' : 'Put on hold'); hold.onclick = () => patch(o.id, { hold: o.hold ? 0 : 1 }, hold);
     const ed = el('button', 'sec', 'Edit'); ed.onclick = () => openForm(o);
     const lb = el('button', 'sec', 'Label'); lb.onclick = () => printLabels([o]);
     b.append(back, adv, hold, ed, lb); c.append(b); return c;
   });
-  if (!rows.length) rows.push(el('p', 'sub', ORDERS.length ? 'No matching orders.' : 'No work orders yet. Tap “+ New” to add the first one.'));
+  if (!rows.length) rows.push(el('p', 'sub', ORDERS.length ? 'No matching orders.' : 'No active work orders. Tap “+ New” to add one.'));
   $('list').replaceChildren(...rows);
 }
+async function loadCatalog() {
+  try { CAT = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()))).orders; if (VIEW === 'catalog') drawCatalog(); $('net').style.display = 'none'; }
+  catch (e) { if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); else if (e.net) $('net').style.display = 'block'; else toast(e.message, true); }
+}
+function drawCatalog() {
+  const rows = CAT.map(o => {
+    const c = el('div', 'order done'), r = el('div', 'row'), t = el('div', 'grow');
+    t.append(el('div', 'title', `${o.job}${o.wo ? ' · ' + o.wo : ''} — ${o.item}`),
+      el('div', 'sub', `Shipped ${new Date(o.shipped_at).toLocaleDateString()} · ${o.qty} pcs${o.pm ? ' · PM ' + o.pm : ''}${o.jobsite ? ' · ' + o.jobsite : ''}`));
+    r.append(t, ...pills(o)); c.append(r);
+    const b = el('div', 'row'); b.style.marginTop = '8px';
+    const ed = el('button', 'sec', 'Open'); ed.onclick = () => openForm(o);
+    const re = el('button', 'sec', 'Reopen'); re.title = 'Put it back on the board'; re.onclick = async () => {
+      if (!confirm(`Put ${o.wo || o.job} back on the board in ${STAGES[STAGES.length - 2]}?`)) return;
+      try { await api('orders/' + o.id, 'PATCH', { stage: STAGES[STAGES.length - 2] }); toast('Moved back to the board'); await load(); await loadCatalog(); } catch (e) { toast(e.message, true); }
+    };
+    b.append(ed, re); c.append(b); return c;
+  });
+  if (!rows.length) rows.push(el('p', 'sub', $('filter').value.trim() ? 'Nothing in the catalog matches.' : 'Nothing has been shipped to site yet. Shipped jobs appear here.'));
+  $('list').replaceChildren(...rows);
+}
+function setView(v) {
+  VIEW = v; $('tab_active').className = v === 'active' ? 'on' : 'sec'; $('tab_cat').className = v === 'catalog' ? 'on' : 'sec';
+  $('filter').placeholder = v === 'active' ? 'Search job, WO, PM, crew, stage…' : 'Search shipped jobs…';
+  if (v === 'catalog') loadCatalog(); else draw();
+}
+$('tab_active').onclick = () => setView('active'); $('tab_cat').onclick = () => setView('catalog');
 
 async function patch(id, body, btn) {
   if (btn) btn.disabled = true;
-  try { await api('orders/' + id, 'PATCH', body); await load(); }
+  try { await api('orders/' + id, 'PATCH', body); await load(); if (VIEW === 'catalog') await loadCatalog(); }
   catch (e) { toast(e.message, true); if (e.status === 401) signOut('The PIN was changed. Please sign in again.'); await load(); }
 }
 
+function fillStages(sel, neta, want) {
+  sel.replaceChildren(); STAGES.filter(n => n !== NETA || neta).forEach(n => sel.append(new Option(n, n)));
+  if (want === NETA && !neta) want = STAGES[STAGES.indexOf(NETA) + 1];
+  sel.value = want;
+}
 function openForm(o) {
   $('settingsform').classList.remove('show');
   EDIT = o || null; const g = $('form').querySelector('.grid'); g.replaceChildren(); $('err').textContent = '';
   $('ftitle').textContent = o ? 'Edit ' + (o.wo || o.job) : 'New work order';
   $('delete').style.display = o ? '' : 'none';
   for (const [k, label, type, opt] of FIELDS) {
-    const w = el('div'), l = el('label', '', label); l.htmlFor = 'f_' + k; let i;
-    if (type === 'select') { i = el('select'); STAGES.forEach(s => i.append(new Option(s, s))); }
+    const w = el('div'); let i;
+    if (type === 'chk') {
+      const l = el('label', 'chk'); i = el('input'); i.type = 'checkbox'; i.id = 'f_' + k; i.name = k; i.checked = !!(o && o[k]);
+      l.append(i, document.createTextNode(' ' + label)); w.append(l); g.append(w);
+      i.onchange = () => fillStages($('f_stage'), i.checked, $('f_stage').value);
+      continue;
+    }
+    const l = el('label', '', label); l.htmlFor = 'f_' + k;
+    if (type === 'select') i = el('select');
     else if (type === 'sel01') { i = el('select'); for (const v of [0, 1]) i.append(new Option(opt[v], v)); }
     else { i = el('input'); i.type = type; if (type === 'number') i.inputMode = 'decimal'; for (const [a, b] of Object.entries(opt || {})) i.setAttribute(a, b); }
     i.id = 'f_' + k; i.name = k;
-    i.value = o ? (o[k] ?? '') : (k === 'stage' ? STAGES[0] : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : '')));
+    if (type !== 'select') i.value = o ? (o[k] ?? '') : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : ''));
     w.append(l, i); g.append(w);
   }
+  fillStages($('f_stage'), !!(o && o.neta), o ? o.stage : STAGES[0]);
+  if (o && !STAGES.includes(o.stage)) { $('f_stage').append(new Option(o.stage, o.stage)); $('f_stage').value = o.stage; }
+  $('d_hint').hidden = !!o; $('d_body').hidden = !o; $('m_review').replaceChildren();
+  if (o) loadDetail(o);
   $('form').classList.add('show'); $('form').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 const same = (a, b) => String(a ?? '') === String(b ?? '');
@@ -215,14 +293,17 @@ $('form').onsubmit = async e => {
   e.preventDefault(); if (BUSY) return;
   const f = $('form'); $('err').textContent = '';
   if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); $('err').textContent = `Please fix “${bad.previousSibling.textContent.replace(' *', '')}”: ${bad.validationMessage}`; bad.focus(); return; }
-  const all = Object.fromEntries(new FormData(f));
+  const all = Object.fromEntries(new FormData(f)); all.neta = $('f_neta').checked ? '1' : '0';
   if (all.stage === STAGES[STAGES.length - 1]) all.hold = '0';   // shipped jobs cannot be on hold
   let body;
   if (EDIT) { body = {}; for (const k in all) if (!same(all[k], EDIT[k]) && !(all[k] === '' && typeof EDIT[k] === 'number')) body[k] = all[k]; }   // send only what changed, so we never overwrite a coworker's edit
   else { body = {}; for (const k in all) if (all[k] !== '') body[k] = all[k]; }
   if (EDIT && !Object.keys(body).length) { f.classList.remove('show'); return; }
   BUSY = true; $('save').disabled = true;
-  try { EDIT ? await api('orders/' + EDIT.id, 'PATCH', body) : await api('orders', 'POST', body); f.classList.remove('show'); toast('Saved'); await load(); }
+  try {
+    if (EDIT) { await api('orders/' + EDIT.id, 'PATCH', body); f.classList.remove('show'); toast('Saved'); await load(); if (VIEW === 'catalog') await loadCatalog(); }
+    else { const made = await api('orders', 'POST', body); toast('Saved. Now add the build sheet and materials below.'); setView('active'); await load(); openForm(ORDERS.find(x => x.id === made.id) || made); }
+  }
   catch (x) { $('err').textContent = x.message; }
   finally { BUSY = false; $('save').disabled = false; }
 };
@@ -232,7 +313,7 @@ $('delete').onclick = async () => {
 };
 $('cancel').onclick = () => $('form').classList.remove('show');
 $('new').onclick = () => openForm(null);
-$('filter').oninput = draw; $('showdone').onchange = draw;
+let ft; $('filter').oninput = () => { if (VIEW === 'catalog') { clearTimeout(ft); ft = setTimeout(loadCatalog, 250); } else draw(); };
 $('more').onclick = () => { const m = $('menu'); m.style.display = m.style.display ? '' : 'none'; if (!m.style.display) m.open = true; };
 $('out').onclick = () => signOut('');
 $('csv').onclick = async () => {
@@ -240,22 +321,107 @@ $('csv').onclick = async () => {
   catch (e) { toast(e.message, true); }
 };
 
+// ---- Build sheet files + material checklist (inside the job form) ----
+async function loadDetail(o) {
+  try {
+    const [m, f] = await Promise.all([api(`orders/${o.id}/materials`), api(`orders/${o.id}/files`)]);
+    if (!EDIT || EDIT.id !== o.id) return;
+    FILES = f.files; renderFiles(); renderMats(m.materials);
+  } catch (e) { toast(e.message, true); }
+}
+const fmtSize = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+function renderFiles() {
+  const box = $('files');
+  box.replaceChildren(...(FILES.length ? FILES.map(f => {
+    const r = el('div', 'mrow'), n = el('span', 'mn', f.name), z = el('span', 'mq', fmtSize(f.size));
+    const dl = el('button', 'sec', 'Download'); dl.type = 'button'; dl.onclick = async () => {
+      try { const resp = await api('files/' + f.id, 'GET', undefined, true); const u = URL.createObjectURL(await resp.blob()); const a = el('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 10000); }
+      catch (e) { toast(e.message, true); }
+    };
+    const x = el('button', 'del', '✕'); x.type = 'button'; x.title = 'Remove file'; x.setAttribute('aria-label', 'Remove ' + f.name);
+    x.onclick = async () => { if (!confirm(`Remove ${f.name}?`)) return; try { await api('files/' + f.id, 'DELETE'); await loadDetail(EDIT); await load(); } catch (e) { toast(e.message, true); } };
+    r.append(n, z, dl, x); return r;
+  }) : [el('p', 'sub', 'No files yet. Upload the build sheet and any drawings or other material here.')]));
+  const pdfs = FILES.filter(f => /\.pdf$/i.test(f.name));
+  $('m_ex').style.display = EXTRACT && pdfs.length ? '' : 'none';
+  $('m_exfile').replaceChildren(...pdfs.map(f => new Option(f.name, f.id)));
+}
+$('f_upbtn').onclick = async () => {
+  const inp = $('f_up'), file = inp.files[0];
+  if (!EDIT) return; if (!file) { toast('Choose a file first', true); return; }
+  if (file.size > 25 * 1048576) { toast('That file is over 25 MB', true); return; }
+  $('f_upbtn').disabled = true; $('f_upbtn').textContent = 'Uploading…';
+  try {
+    let resp; try { resp = await fetch(`/api/orders/${EDIT.id}/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'x-admin-pin': PIN, 'Content-Type': 'application/octet-stream' }, body: file }); } catch { throw new Error('Cannot reach the server'); }
+    const j = await resp.json().catch(() => ({})); if (!resp.ok) throw new Error(j.error || 'Upload failed');
+    inp.value = ''; toast('Uploaded'); await loadDetail(EDIT); await load();
+  } catch (e) { toast(e.message, true); }
+  finally { $('f_upbtn').disabled = false; $('f_upbtn').textContent = 'Upload file'; }
+};
+function renderMats(list) {
+  const got = list.filter(m => m.received).length;
+  $('m_sum').textContent = list.length ? `· ${got} of ${list.length} received` : '';
+  const rows = list.map(m => {
+    const r = el('div', 'mrow'), c = el('input'); c.type = 'checkbox'; c.checked = !!m.received; c.setAttribute('aria-label', 'Received: ' + m.name);
+    c.onchange = async () => { try { await api('materials/' + m.id, 'PATCH', { received: c.checked }); await loadDetail(EDIT); await load(); } catch (e) { toast(e.message, true); c.checked = !c.checked; } };
+    const n = el('span', 'mn' + (m.received ? ' got' : ''), m.name), q = el('span', 'mq', m.qty ? '× ' + m.qty : '');
+    const x = el('button', 'del', '✕'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + m.name);
+    x.onclick = async () => { try { await api('materials/' + m.id, 'DELETE'); await loadDetail(EDIT); await load(); } catch (e) { toast(e.message, true); } };
+    r.append(c, n, q, x); return r;
+  });
+  if (list.length && got < list.length) { const all = el('button', 'sec', 'Mark everything received'); all.type = 'button'; all.style.marginTop = '8px';
+    all.onclick = async () => { try { for (const m of list) if (!m.received) await api('materials/' + m.id, 'PATCH', { received: true }); await loadDetail(EDIT); await load(); } catch (e) { toast(e.message, true); } };
+    rows.push(all); }
+  if (!list.length) rows.push(el('p', 'sub', 'No materials yet. Add them below' + (EXTRACT ? ', or read them from the build sheet.' : '.')));
+  $('mats').replaceChildren(...rows);
+}
+async function addMats(items) {
+  if (!EDIT || !items.length) return false;
+  try { await api(`orders/${EDIT.id}/materials`, 'POST', { items }); await loadDetail(EDIT); await load(); return true; }
+  catch (e) { toast(e.message, true); return false; }
+}
+$('m_add').onclick = async () => { const name = $('m_name').value.trim(); if (!name) { toast('Type the material first', true); return; } if (await addMats([{ name, qty: $('m_qty').value.trim() }])) { $('m_name').value = ''; $('m_qty').value = ''; $('m_name').focus(); } };
+$('m_name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('m_add').click(); } };
+$('m_bulkadd').onclick = async () => {
+  const items = $('m_bulk').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const k = l.lastIndexOf('|'); return k < 0 ? { name: l, qty: '' } : { name: l.slice(0, k).trim(), qty: l.slice(k + 1).trim() }; }).filter(m => m.name);
+  if (!items.length) { toast('Type at least one line', true); return; }
+  if (await addMats(items)) { $('m_bulk').value = ''; toast(items.length + ' added'); }
+};
+$('m_exgo').onclick = async () => {
+  const id = Number($('m_exfile').value); if (!id || !EDIT) return;
+  const b = $('m_exgo'); b.disabled = true; b.textContent = 'Reading… this can take up to a minute'; $('m_review').replaceChildren();
+  try {
+    const j = await api(`orders/${EDIT.id}/materials/extract`, 'POST', { file_id: id });
+    if (!j.items.length) { $('m_review').replaceChildren(el('p', 'sub', 'No materials were found in that PDF. Type the list in instead.')); return; }
+    const rows = j.items.map(m => { const r = el('div', 'mrow'), c = el('input'); c.type = 'checkbox'; c.checked = true; c.setAttribute('aria-label', 'Include ' + m.name);
+      const n = el('input'); n.type = 'text'; n.value = m.name; n.maxLength = 160; const q = el('input', 'q'); q.type = 'text'; q.value = m.qty; q.maxLength = 40; q.setAttribute('aria-label', 'Quantity');
+      r.append(c, n, q); r.get = () => c.checked && n.value.trim() ? { name: n.value.trim(), qty: q.value.trim() } : null; return r; });
+    const add = el('button', '', 'Add checked items to the checklist'); add.type = 'button';
+    add.onclick = async () => { const items = rows.map(r => r.get()).filter(Boolean); if (await addMats(items)) { $('m_review').replaceChildren(); toast(items.length + ' materials added'); } };
+    const no = el('button', 'sec', 'Discard'); no.type = 'button'; no.onclick = () => $('m_review').replaceChildren();
+    const bar = el('div', 'row'); bar.style.marginTop = '8px'; bar.append(add, no);
+    $('m_review').replaceChildren(el('p', 'sub', `Suggested from the build sheet (${rows.length} items). Fix or untick anything that is wrong, then add them.`), ...rows, bar);
+  } catch (e) { toast(e.message, true); }
+  finally { b.disabled = false; b.textContent = 'Read the material list from the build sheet'; }
+};
+
 // ---- Settings ----
 async function openSettings() {
   $('form').classList.remove('show');
   let g; try { g = await api('settings'); } catch (e) { toast(e.message, true); return; }
-  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays; $('s_ship').value = g.shippedHours;
+  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays;
   const box = $('s_stages'); box.replaceChildren();
   g.stages.forEach((st, i) => {
     const last = i === g.stages.length - 1, r = el('div', 'srow');
     const n = el('span', 'n', String(i + 1)), inp = el('input'); inp.type = 'text'; inp.maxLength = 30; inp.value = st; inp.id = 's_st' + i; inp.setAttribute('aria-label', 'Stage ' + (i + 1) + ' name');
     r.append(n, inp);
+    if (st === g.info.netaStage) r.append(el('span', 'sub', 'Optional: only jobs ticked “Requires NETA testing”'));
     if (!last) { const l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.id = 's_pr' + i; c.checked = g.production.includes(i); l.append(c, document.createTextNode(' In production')); r.append(l); }
-    else r.append(el('span', 'sub', 'Final stage: jobs here count as shipped'));
+    else r.append(el('span', 'sub', 'Final stage: jobs leave the board and go to the Catalog'));
     box.append(r);
   });
   const i = g.info, when = i.lastBackup ? new Date(i.lastBackup).toLocaleString() : 'none yet';
-  $('s_info').replaceChildren(...[`Jobs in the database: ${i.orders}`, `Last backup: ${when}`, `Screens connected right now (TVs and tablets): ${i.screens}`,
+  $('s_info').replaceChildren(...[`Jobs in the database: ${i.orders}`, `Files stored: ${i.files} (kept on the server disk next to the database)`, `Reading material lists from build sheets: ${i.extract ? 'on' : 'off (IT can turn it on)'}`, `Last backup: ${when}`, `Screens connected right now (TVs and tablets): ${i.screens}`,
     `TV address protected by an access key: ${i.boardKeySet ? 'yes' : 'no'}`, `PIN changed on this page: ${i.pinChangedHere ? 'yes' : 'no (still the one IT set)'}`].map(t => el('div', '', t)));
   $('s_err').textContent = ''; $('p_err').textContent = ''; $('p_new').value = ''; $('p_new2').value = '';
   $('settingsform').classList.add('show'); $('settingsform').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -268,7 +434,7 @@ $('settingsform').onsubmit = async e => {
   document.querySelectorAll('#s_stages .srow').forEach((r, i) => { stages.push(r.querySelector('input[type=text]').value); const c = r.querySelector('input[type=checkbox]'); if (c && c.checked) production.push(i); });
   BUSY = true; $('s_save').disabled = true;
   try {
-    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, shippedHours: $('s_ship').value, stages, production });
+    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, stages, production });
     toast('Settings saved'); await load(); await openSettings();
   } catch (x) { $('s_err').textContent = x.message; }
   finally { BUSY = false; $('s_save').disabled = false; }
@@ -295,7 +461,7 @@ function printLabels(list) {
   }
   setTimeout(() => window.print(), 150);
 }
-$('labelall').onclick = () => printLabels(visible().filter(o => o.stage !== STAGES[STAGES.length - 1]));
+$('labelall').onclick = () => printLabels(VIEW === 'active' ? visible() : []);
 
 async function start() {
   try { await api('orders'); } catch (e) {

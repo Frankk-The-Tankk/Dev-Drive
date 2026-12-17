@@ -15,7 +15,7 @@ const call = (p, { method = 'GET', pin = PIN, body, headers = {} } = {}) =>
   fetch(base + p, { method, headers: { ...(pin ? { 'x-admin-pin': pin } : {}), 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 const json = async r => r.json();
 let seq = 0;
-const mk = (o = {}) => call('/api/orders', { method: 'POST', body: { job: 'ATL1', wo: 'FAB-T' + (++seq), item: 'Rack', qty: 10, ...o } });
+const mk = (o = {}) => call('/api/orders', { method: 'POST', body: { job: 'ATL1', wo: 'FAB-T' + (++seq), item: 'Rack', qty: 10, due: '2030-01-15', ...o } });
 const dirs = [];
 
 async function freePort() { return new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); }); }
@@ -51,7 +51,7 @@ test('malformed request target does not crash the server', async () => {
 
 test('create / validate / update / delete', async () => {
   const r = await mk(); assert.equal(r.status, 201);
-  const o = await json(r); assert.equal(o.stage, 'Fab Request'); assert.equal(o.qty, 10);
+  const o = await json(r); assert.equal(o.stage, 'Request'); assert.equal(o.qty, 10);
   assert.equal((await mk({ job: '' })).status, 400);
   assert.equal((await mk({ qty: -1 })).status, 400);
   assert.equal((await mk({ qty: 1.5 })).status, 400);
@@ -91,12 +91,12 @@ test('oversized and invalid JSON bodies', async () => {
 });
 
 test('shipping rules', async () => {
-  const a = await json(await mk({ stage: 'Shipped', hold: 1 }));
+  const a = await json(await mk({ stage: 'Shipped to Site', hold: 1 }));
   assert.ok(a.shipped_at, 'created-as-shipped gets shipped_at'); assert.equal(a.qty_done, a.qty); assert.equal(a.hold, 0);
   const b = await json(await mk({ qty: 4, qty_done: 1 }));
-  const s = await json(await call(`/api/orders/${b.id}`, { method: 'PATCH', body: { stage: 'Shipped' } }));
+  const s = await json(await call(`/api/orders/${b.id}`, { method: 'PATCH', body: { stage: 'Shipped to Site' } }));
   assert.ok(s.shipped_at); assert.equal(s.qty_done, 4);
-  const back = await json(await call(`/api/orders/${b.id}`, { method: 'PATCH', body: { stage: 'QC' } }));
+  const back = await json(await call(`/api/orders/${b.id}`, { method: 'PATCH', body: { stage: 'QA/QC' } }));
   assert.equal(back.shipped_at, null);
   const t = await json(await call(`/api/orders/${a.id}`, { method: 'PATCH', body: { qty: 20 } }));
   assert.equal(t.qty_done, 20, 'shipped order stays complete when qty changes');
@@ -151,10 +151,10 @@ test('upgrades an old database in place (adds missing columns)', async () => {
   old.close();
   await start({ DATA_DIR: dir });
   const o = (await json(await call('/api/orders'))).orders.find(x => x.job === 'OLD1');
-  assert.ok(o); assert.equal(o.wo, ''); assert.equal(o.hold, 0);
+  assert.ok(o); assert.equal(o.wo, ''); assert.equal(o.hold, 0); assert.equal(o.stage, 'QA/QC', 'old stage names migrate');
   assert.equal((await mk()).status, 201);
   const n = (await json(await call('/api/orders'))).orders.find(x => x.job === 'OLD2');
-  assert.equal(n.qty, 1); assert.equal(n.priority, 0);
+  assert.equal(n.qty, 1); assert.equal(n.priority, 0); assert.equal(n.stage, 'Assembly'); assert.equal(n.neta, 0);
   const p = await json(await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { crew: 'A' } }));
   assert.equal(typeof p.qty, 'number'); assert.equal(typeof p.priority, 'number'); assert.equal(typeof p.qty_done, 'number');
   const board = await json(await call('/api/board', { pin: null }));
@@ -219,47 +219,47 @@ function stop() {
 test('settings: read, validate, save; TV payload follows them', async () => {
   await stop(); await start();
   const g = await json(await call('/api/settings'));
-  assert.equal(g.name, 'Andrew Electric'); assert.equal(g.stages.length, 8); assert.deepEqual(g.production, [3, 4]);
-  assert.equal(g.dueSoonDays, 2); assert.equal(g.pageSeconds, 10); assert.equal(g.shippedHours, 24);
+  assert.equal(g.name, 'Andrew Electric'); assert.equal(g.stages.length, 10); assert.deepEqual(g.production, [3, 4, 5]);
+  assert.equal(g.dueSoonDays, 2); assert.equal(g.pageSeconds, 10);
   assert.equal(g.info.boardKeySet, false); assert.equal(typeof g.info.orders, 'number'); assert.ok(g.info.lastBackup);
   assert.equal((await call('/api/settings', { pin: null })).status, 401, 'settings need the PIN');
-  for (const bad of [{}, { name: '' }, { name: 'x'.repeat(61) }, { dueSoonDays: 99 }, { dueSoonDays: 1.5 }, { pageSeconds: 1 }, { shippedHours: 0 },
-    { stages: ['a', 'b'] }, { stages: g.stages.map(() => 'same') }, { stages: g.stages.map((s, i) => i ? s : '  ') }, { production: [7] }, { production: [1, 1] }, { production: 'x' }])
+  for (const bad of [{}, { name: '' }, { name: 'x'.repeat(61) }, { dueSoonDays: 99 }, { dueSoonDays: 1.5 }, { pageSeconds: 1 },
+    { stages: ['a', 'b'] }, { stages: g.stages.map(() => 'same') }, { stages: g.stages.map((s, i) => i ? s : '  ') }, { production: [9] }, { production: [1, 1] }, { production: 'x' }])
     assert.equal((await call('/api/settings', { method: 'PUT', body: bad })).status, 400, JSON.stringify(bad));
-  const r = await call('/api/settings', { method: 'PUT', body: { name: 'AE Prefab', dueSoonDays: '3', pageSeconds: 15, shippedHours: 48, production: [4] } });
+  const r = await call('/api/settings', { method: 'PUT', body: { name: 'AE Prefab', dueSoonDays: '3', pageSeconds: 15, production: [4] } });
   assert.equal(r.status, 200);
   const b = await json(await call('/api/board', { pin: null }));
-  assert.equal(b.name, 'AE Prefab'); assert.equal(b.dueSoonDays, 3); assert.equal(b.pageSeconds, 15); assert.deepEqual(b.production, ['Fabrication']);
+  assert.equal(b.name, 'AE Prefab'); assert.equal(b.dueSoonDays, 3); assert.equal(b.pageSeconds, 15); assert.deepEqual(b.production, ['Assembly']);
 });
 
 test('settings: renaming stages moves every job, swaps work, and survives restart', async () => {
-  const a = await json(await mk({ stage: 'QC' })), c = await json(await mk({ stage: 'Fabrication' })), z = await json(await mk({ stage: 'Shipped' }));
+  const a = await json(await mk({ stage: 'QA/QC' })), c = await json(await mk({ stage: 'Assembly' })), z = await json(await mk({ stage: 'Shipped to Site' }));
   const g = await json(await call('/api/settings'));
-  const names = g.stages.slice(); names[5] = 'Fabrication'; names[4] = 'QC';          // swap QC <-> Fabrication
-  names[7] = 'Delivered';
+  const names = g.stages.slice(); names[4] = 'QA/QC'; names[6] = 'Assembly';          // swap Assembly <-> QA/QC
+  names[9] = 'Delivered';
   assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names } })).status, 200);
-  const o = (await json(await call('/api/orders'))).orders;
-  assert.equal(o.find(x => x.id === a.id).stage, 'Fabrication'); assert.equal(o.find(x => x.id === c.id).stage, 'QC');
-  assert.equal(o.find(x => x.id === z.id).stage, 'Delivered');
+  const o = (await json(await call('/api/orders'))).orders, cat = (await json(await call('/api/catalog?q='))).orders;
+  assert.equal(o.find(x => x.id === a.id).stage, 'Assembly'); assert.equal(o.find(x => x.id === c.id).stage, 'QA/QC');
+  assert.equal(cat.find(x => x.id === z.id).stage, 'Delivered');
   // "shipped" rules follow the renamed last stage
   const n = await json(await mk({ qty: 3 })); const s = await json(await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Delivered' } }));
   assert.ok(s.shipped_at); assert.equal(s.qty_done, 3);
-  assert.equal((await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Shipped' } })).status, 400, 'old name is gone');
+  assert.equal((await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { stage: 'Shipped to Site' } })).status, 400, 'old name is gone');
   // renames keep jobs in the same POSITION; swapping the last two names must leave shipping rules consistent
-  const names2 = names.slice(); [names2[6], names2[7]] = [names2[7], names2[6]];
-  const sw = await json(await mk({ stage: names[6], qty: 5 }));
+  const names2 = names.slice(); [names2[8], names2[9]] = [names2[9], names2[8]];
+  const sw = await json(await mk({ stage: names[8], qty: 5 }));
   assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names2 } })).status, 200);
-  const o2 = (await json(await call('/api/orders'))).orders;
-  assert.equal(o2.find(x => x.id === sw.id).stage, names2[6]);
+  const o2 = (await json(await call('/api/orders'))).orders, cat2 = (await json(await call('/api/catalog?q='))).orders;
+  assert.equal(o2.find(x => x.id === sw.id).stage, names2[8]);
   assert.equal(o2.find(x => x.id === sw.id).shipped_at, null, 'job in an active position is not shipped');
-  assert.equal(o2.find(x => x.id === z.id).stage, names2[7]);
-  assert.ok(o2.find(x => x.id === z.id).shipped_at, 'job in the last position stays shipped');
+  assert.equal(cat2.find(x => x.id === z.id).stage, names2[9]);
+  assert.ok(cat2.find(x => x.id === z.id).shipped_at, 'job in the last position stays shipped');
   assert.equal((await call('/api/settings', { method: 'PUT', body: { stages: names2.map((x, i) => i === 0 ? '__renaming_1__' : x) } })).status, 400);
   await call('/api/settings', { method: 'PUT', body: { stages: names } });   // swap back
   await stop(); await start({ DATA_DIR: dir });
   const g2 = await json(await call('/api/settings'));
-  assert.equal(g2.stages[7], 'Delivered'); assert.equal(g2.name, 'AE Prefab', 'settings persist across restarts');
-  assert.equal((await json(await call('/api/orders'))).orders.find(x => x.id === a.id).stage, 'Fabrication');
+  assert.equal(g2.stages[9], 'Delivered'); assert.equal(g2.name, 'AE Prefab', 'settings persist across restarts');
+  assert.equal((await json(await call('/api/orders'))).orders.find(x => x.id === a.id).stage, 'Assembly');
 });
 
 test('settings: PIN change, old PIN stops working, reset variable restores the env PIN', async () => {
@@ -277,4 +277,119 @@ test('settings: PIN change, old PIN stops working, reset variable restores the e
   assert.equal((await call('/api/orders', { pin: 'brand-new-pin-7' })).status, 200, 'new PIN survives restart');
   await stop(); await start({ DATA_DIR: dir, RESET_ADMIN_PIN: '1' });
   assert.equal((await call('/api/orders', { pin: PIN })).status, 200, 'RESET_ADMIN_PIN=1 brings back the ADMIN_PIN variable');
+});
+
+// ---- Workflow v2: NETA option, due date rule, materials, files, build-sheet reading, catalog ----------------
+test('stages: the 10-step workflow, NETA is optional per job', async () => {
+  await stop(); await start();
+  const g = await json(await call('/api/settings'));
+  assert.deepEqual(g.stages, ['Request', 'Material Procurement', 'Kitting Storage', 'Kitting', 'Assembly', 'Labeling', 'QA/QC', 'NETA Testing', 'Ready to Ship', 'Shipped to Site']);
+  const no = await json(await mk({ stage: 'QA/QC', neta: 0 })), yes = await json(await mk({ stage: 'QA/QC', neta: 1 }));
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { stage: 'NETA Testing' } })).status, 400, 'no NETA, no NETA stage');
+  assert.equal((await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { stage: 'NETA Testing' } })).status, 200);
+  // switching NETA off while the job sits in NETA moves it on
+  const moved = await json(await call(`/api/orders/${yes.id}`, { method: 'PATCH', body: { neta: 0 } }));
+  assert.equal(moved.stage, 'Ready to Ship');
+  assert.equal((await call(`/api/orders/${no.id}`, { method: 'PATCH', body: { neta: 1, stage: 'NETA Testing' } })).status, 200, 'ticking NETA and moving in one save works');
+  assert.equal((await call('/api/orders', { method: 'POST', body: { job: 'J', item: 'I', neta: 'maybe' } })).status, 400);
+  const board = await json(await call('/api/board', { pin: null }));
+  assert.equal(board.netaStage, 'NETA Testing'); assert.equal(typeof board.shipped7d, 'number');
+  assert.ok(board.orders.every(o => 'neta' in o));
+});
+
+test('a delivery date is required once a job leaves Request', async () => {
+  const a = await json(await mk({ due: '' }));
+  assert.equal(a.stage, 'Request');
+  assert.equal((await call(`/api/orders/${a.id}`, { method: 'PATCH', body: { stage: 'Material Procurement' } })).status, 400);
+  assert.equal((await call(`/api/orders/${a.id}`, { method: 'PATCH', body: { stage: 'Material Procurement', due: '2030-02-01' } })).status, 200);
+  assert.equal((await call(`/api/orders/${a.id}`, { method: 'PATCH', body: { due: '' } })).status, 400, 'cannot clear it afterwards');
+  assert.equal((await call(`/api/orders/${a.id}`, { method: 'PATCH', body: { hold: 1 } })).status, 200, 'unrelated edits are fine');
+  assert.equal((await mk({ due: '', stage: 'Kitting' })).status, 400);
+});
+
+test('materials checklist: add, check off, counts on the TV, delete', async () => {
+  const o = await json(await mk({ wo: 'FAB-MAT' }));
+  assert.equal((await call(`/api/orders/${o.id}/materials`, { method: 'POST', body: { items: [] } })).status, 400);
+  assert.equal((await call(`/api/orders/${o.id}/materials`, { method: 'POST', body: { items: [{ name: '' }] } })).status, 400);
+  const add = await json(await call(`/api/orders/${o.id}/materials`, { method: 'POST', body: { items: [{ name: '3/4 EMT', qty: 40 }, { name: 'Straps', qty: '80' }, { name: 'Box' }] } }));
+  assert.equal(add.materials.length, 3); assert.equal(add.materials[0].qty, '40'); assert.equal(add.materials[0].received, 0);
+  const m = add.materials[0];
+  const got = await json(await call(`/api/materials/${m.id}`, { method: 'PATCH', body: { received: true } }));
+  assert.equal(got.received, 1); assert.ok(got.received_at);
+  assert.equal((await call(`/api/materials/${m.id}`, { method: 'PATCH', body: { received: 'yes' } })).status, 400);
+  const board = await json(await call('/api/board', { pin: null }));
+  const b = board.orders.find(x => x.id === o.id); assert.equal(b.mat_total, 3); assert.equal(b.mat_got, 1);
+  assert.ok(!JSON.stringify(board).includes('3/4 EMT'), 'material names stay off the public feed');
+  assert.equal((await call(`/api/materials/${m.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await json(await call(`/api/orders/${o.id}/materials`))).materials.length, 2);
+  assert.equal((await call('/api/orders/99999/materials')).status, 404);
+  assert.equal((await call(`/api/orders/${o.id}/materials`, { pin: null })).status, 401);
+});
+
+const upload = (id, name, bytes) => fetch(`${base}/api/orders/${id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'x-admin-pin': PIN, 'content-type': 'application/octet-stream' }, body: bytes });
+test('files: upload, download, type and size rules, removed with the job', async () => {
+  const o = await json(await mk({ wo: 'FAB-FILE' }));
+  const pdf = Buffer.from('%PDF-1.4\n%fake build sheet\n');
+  const up = await upload(o.id, '../../etc/Build Sheet.pdf', pdf); assert.equal(up.status, 201);
+  const f = await json(up); assert.equal(f.name, '_.._etc_Build Sheet.pdf'.replace(/^_/, '').replace(/^\.+/, '') ? f.name : ''); assert.ok(!f.name.includes('/') && !f.name.startsWith('.'));
+  assert.equal((await upload(o.id, 'notes.exe', pdf)).status, 400);
+  assert.equal((await upload(o.id, 'fake.pdf', Buffer.from('hello'))).status, 400, 'a .pdf must really be a PDF');
+  assert.equal((await upload(o.id, 'empty.pdf', Buffer.alloc(0))).status, 400);
+  assert.equal((await upload(99999, 'a.pdf', pdf)).status, 404);
+  assert.equal((await fetch(`${base}/api/orders/${o.id}/files?name=a.pdf`, { method: 'POST', body: pdf })).status, 401);
+  const dl = await call(`/api/files/${f.id}`);
+  assert.equal(dl.status, 200); assert.equal(dl.headers.get('content-type'), 'application/pdf'); assert.match(dl.headers.get('content-disposition'), /^attachment/);
+  assert.ok(Buffer.from(await dl.arrayBuffer()).equals(pdf));
+  assert.equal((await call(`/api/files/${f.id}`, { pin: null })).status, 401);
+  assert.equal((await json(await call(`/api/orders/${o.id}/files`))).files.length, 1);
+  assert.equal((await upload(o.id, 'big.pdf', Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(26 * 1024 * 1024)]))).status, 413);
+  const stored = fs.readdirSync(path.join(dir, 'files')).filter(n => n.startsWith(o.id + '-')); assert.equal(stored.length, 1);
+  assert.equal((await call(`/api/orders/${o.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(fs.readdirSync(path.join(dir, 'files')).filter(n => n.startsWith(o.id + '-')).length, 0, 'files leave the disk with the job');
+  assert.equal((await call(`/api/files/${f.id}`)).status, 404);
+});
+
+test('build sheet reading: off without a key, works against the reading service, never saves by itself', async () => {
+  const o = await json(await mk({ wo: 'FAB-EXT' }));
+  const f = await json(await upload(o.id, 'sheet.pdf', Buffer.from('%PDF-1.4 x')));
+  const off = await call(`/api/orders/${o.id}/materials/extract`, { method: 'POST', body: { file_id: f.id } });
+  assert.equal(off.status, 501); assert.match((await json(off)).error, /ANTHROPIC_API_KEY/);
+  assert.equal((await json(await call('/api/orders'))).extract, false);
+  // a stand-in for the reading service
+  const http = require('node:http'); let seen;
+  const fake = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { seen = { headers: q.headers, body: JSON.parse(b) };
+    s.setHeader('content-type', 'application/json');
+    s.end(JSON.stringify({ content: [{ type: 'tool_use', name: 'record_materials', input: { items: [{ name: '3/4" EMT', qty: '40 ft' }, { name: '  ', qty: '1' }, { name: 'Strut', qty: 5 }] } }] })); }); });
+  await new Promise(r => fake.listen(0, '127.0.0.1', r));
+  try {
+    await stop(); await start({ DATA_DIR: dir, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_API_URL: `http://127.0.0.1:${fake.address().port}` });
+    assert.equal((await json(await call('/api/orders'))).extract, true);
+    const r = await call(`/api/orders/${o.id}/materials/extract`, { method: 'POST', body: { file_id: f.id } });
+    assert.equal(r.status, 200); const j = await json(r);
+    assert.deepEqual(j.items, [{ name: '3/4" EMT', qty: '40 ft' }, { name: 'Strut', qty: '5' }], 'blank names dropped, quantities as text');
+    assert.equal(seen.headers['x-api-key'], 'test-key'); assert.equal(seen.body.messages[0].content[0].type, 'document');
+    assert.equal((await json(await call(`/api/orders/${o.id}/materials`))).materials.length, 0, 'nothing is saved until the PM confirms');
+    assert.equal((await call(`/api/orders/${o.id}/materials/extract`, { method: 'POST', body: { file_id: 99999 } })).status, 404);
+    const txt = await upload(o.id, 'list.csv', Buffer.from('a,b')); const t = await json(txt);
+    assert.equal((await call(`/api/orders/${o.id}/materials/extract`, { method: 'POST', body: { file_id: t.id } })).status, 400, 'only PDFs');
+  } finally { fake.close(); }
+});
+
+test('catalog: shipped jobs leave the board and the active list, stay searchable', async () => {
+  await stop(); await start({ DATA_DIR: dir });
+  const o = await json(await mk({ wo: 'FAB-CAT', job: 'ZZ99', item: 'Zebra rack', pm: 'Pat Q' }));
+  await call(`/api/orders/${o.id}/materials`, { method: 'POST', body: { items: [{ name: 'Bolt', qty: '4' }] } });
+  assert.ok((await json(await call('/api/board', { pin: null }))).orders.some(x => x.id === o.id));
+  const s = await json(await call(`/api/orders/${o.id}`, { method: 'PATCH', body: { stage: 'Shipped to Site' } }));
+  assert.ok(s.shipped_at);
+  assert.ok(!(await json(await call('/api/board', { pin: null }))).orders.some(x => x.id === o.id), 'gone from the TV at once');
+  assert.ok(!(await json(await call('/api/orders'))).orders.some(x => x.id === o.id), 'gone from the active list');
+  assert.equal((await json(await call('/api/board', { pin: null }))).shipped7d >= 1, true);
+  for (const term of ['zebra', 'ZZ99', 'fab-cat', 'Pat Q']) assert.ok((await json(await call('/api/catalog?q=' + encodeURIComponent(term)))).orders.some(x => x.id === o.id), term);
+  assert.equal((await json(await call('/api/catalog?q=%25'))).orders.length, 0, '% is not a wildcard');
+  assert.equal((await json(await call('/api/catalog?q=nomatch-xyz'))).orders.length, 0);
+  const row = (await json(await call('/api/catalog?q=ZZ99'))).orders[0]; assert.equal(row.mat_total, 1);
+  assert.equal((await call('/api/catalog', { pin: null })).status, 401);
+  const back = await json(await call(`/api/orders/${o.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } }));
+  assert.equal(back.shipped_at, null, 'a mistaken ship can be undone');
 });

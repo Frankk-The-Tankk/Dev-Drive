@@ -23,12 +23,21 @@ const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 const BOARD_KEY = process.env.BOARD_KEY || '';
 const BOARD_NAME = process.env.BOARD_NAME || 'Andrew Electric';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // behind a reverse proxy: use X-Forwarded-For for client IPs
-const ENV_STAGES = (process.env.STAGES ||
-  'Fab Request,Procurement,Material Staging,Cutting & Prep,Fabrication,QC,Packaging & Staging,Shipped')
+const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';           // optional: lets the app read material lists out of build-sheet PDFs
+const ANTHROPIC_URL = (process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+const EXTRACT_MODEL = process.env.EXTRACT_MODEL || 'claude-sonnet-5-5';
+const DEFAULT_STAGES = ['Request', 'Material Procurement', 'Kitting Storage', 'Kitting', 'Assembly', 'Labeling', 'QA/QC', 'NETA Testing', 'Ready to Ship', 'Shipped to Site'];
+const ENV_STAGES = (process.env.STAGES || DEFAULT_STAGES.join(','))
   .split(',').map(s => s.trim()).filter(Boolean);
+const NETA_IDX = ENV_STAGES.indexOf('NETA Testing');   // position of the optional stage (-1 = feature off); renaming it later keeps the position
+// Stage names used by earlier versions -> where those jobs belong now
+const LEGACY_STAGE = { 'Fab Request': 'Request', 'Procurement': 'Material Procurement', 'Material Staging': 'Kitting Storage', 'Cutting & Prep': 'Kitting',
+  'Fabrication': 'Assembly', 'QC': 'QA/QC', 'Packaging & Staging': 'Ready to Ship', 'Shipped': 'Shipped to Site' };
+const FILES_DIR = path.join(DATA_DIR, 'files');
 let STAGES = ENV_STAGES.slice();          // may be replaced by saved settings (renames) once the database is open
 let DONE = STAGES[STAGES.length - 1];
 const PROD = process.env.NODE_ENV === 'production';
+const MAX_FILE = 25 * 1024 * 1024;
 
 if (ENV_STAGES.length < 2) { log('error', 'STAGES needs at least two stages.'); process.exit(1); }
 if (PROD && (ADMIN_PIN === '1234' || ADMIN_PIN.length < 6)) {
@@ -55,14 +64,16 @@ const putSet = (k, v) => db.prepare('INSERT INTO settings(key,value) VALUES(?,?)
 if (process.env.RESET_ADMIN_PIN === '1') { db.prepare("DELETE FROM settings WHERE key='pin_hash'").run(); log('warn', 'RESET_ADMIN_PIN=1: the PIN saved on the update page was removed; ADMIN_PIN is in effect again. Unset RESET_ADMIN_PIN now.'); }
 {
   const saved = getSet('stages');
-  if (Array.isArray(saved) && saved.length >= 2 && saved.every(x => typeof x === 'string' && x)) { if (saved.join('|') !== STAGES.join('|')) log('warn', 'Stage names saved on the Settings screen are in use instead of the STAGES variable.'); STAGES = saved; DONE = STAGES[STAGES.length - 1]; }
+  if (Array.isArray(saved) && saved.length !== ENV_STAGES.length) {
+    log('warn', 'Saved stage names from an earlier version do not match the current stage list and were discarded.');
+    db.prepare("DELETE FROM settings WHERE key IN ('stages','production')").run();
+  } else if (Array.isArray(saved) && saved.every(x => typeof x === 'string' && x)) { if (saved.join('|') !== STAGES.join('|')) log('warn', 'Stage names saved on the Settings screen are in use instead of the STAGES variable.'); STAGES = saved; DONE = STAGES[STAGES.length - 1]; }
 }
 const SET = {
   name: getSet('name') || BOARD_NAME,
   dueSoonDays: getSet('dueSoonDays') ?? 2,
   pageSeconds: getSet('pageSeconds') ?? 10,
-  shippedHours: getSet('shippedHours') ?? 24,
-  production: getSet('production') || ['Cutting & Prep', 'Fabrication'].map(n => STAGES.indexOf(n)).filter(i => i >= 0),
+  production: getSet('production') || ['Kitting', 'Assembly', 'Labeling'].map(n => STAGES.indexOf(n)).filter(i => i >= 0),
 };
 let PIN_HASH = getSet('pin_hash') || null;
 const hashPin = pin => { const salt = crypto.randomBytes(16); return salt.toString('hex') + ':' + crypto.scryptSync(pin, salt, 32).toString('hex'); };
@@ -93,6 +104,8 @@ const COLUMNS = [
   ['notes', "TEXT NOT NULL DEFAULT ''"],
   ['updated_at', "TEXT NOT NULL DEFAULT ''"],
   ['shipped_at', 'TEXT'],
+  ['neta', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pm', "TEXT NOT NULL DEFAULT ''"],
 ];
 if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'").get()) {
   db.exec(`CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, ${COLUMNS.map(([n, d]) => `${n} ${d}`).join(', ')})`);
@@ -110,6 +123,19 @@ db.prepare(`UPDATE orders SET job=COALESCE(job,''), item=COALESCE(item,''), stag
   updated_at=COALESCE(NULLIF(updated_at,''),?)`).run(new Date().toISOString());
 db.prepare("UPDATE orders SET shipped_at=COALESCE(NULLIF(updated_at,''),?), qty_done=qty, hold=0 WHERE stage=? AND shipped_at IS NULL")
   .run(new Date().toISOString(), DONE);
+db.exec(`CREATE TABLE IF NOT EXISTS materials (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, qty TEXT NOT NULL DEFAULT '',
+  received INTEGER NOT NULL DEFAULT 0, received_at TEXT);
+  CREATE INDEX IF NOT EXISTS materials_order ON materials(order_id);
+  CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, stored TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS files_order ON files(order_id);`);
+db.prepare('UPDATE orders SET neta=COALESCE(neta,0), pm=COALESCE(pm,\'\')').run();
+for (const [from, to] of Object.entries(LEGACY_STAGE)) {
+  if (STAGES.includes(to) && !STAGES.includes(from)) {
+    const n = db.prepare('UPDATE orders SET stage=? WHERE stage=?').run(to, from).changes;
+    if (n) log('info', `migrated ${n} order(s) from stage "${from}" to "${to}"`);
+  }
+}
+db.prepare("UPDATE orders SET shipped_at=COALESCE(NULLIF(updated_at,''),?), qty_done=qty, hold=0 WHERE stage=? AND shipped_at IS NULL").run(new Date().toISOString(), DONE);
 {
   const odd = db.prepare(`SELECT COUNT(*) n FROM orders WHERE stage NOT IN (${STAGES.map(() => '?').join(',')})`).get(...STAGES).n;
   if (odd) log('warn', `${odd} order(s) have a stage that is not in STAGES; they will show in an "Unknown stage" column on the TV.`);
@@ -119,8 +145,8 @@ db.prepare("UPDATE orders SET shipped_at=COALESCE(NULLIF(updated_at,''),?), qty_
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = msg => new HttpError(400, msg);
 
-const TEXT = { job: 40, wo: 40, crew: 60, item: 120, jobsite: 120, next_step: 160, notes: 1000 };
-const LABEL = { job: 'Job number', wo: 'Work order', crew: 'Crew', item: 'Assembly', jobsite: 'Jobsite', next_step: 'Next step', notes: 'Notes',
+const TEXT = { job: 40, wo: 40, pm: 60, crew: 60, item: 120, jobsite: 120, next_step: 160, notes: 1000 };
+const LABEL = { pm: 'Project manager', job: 'Job number', wo: 'Work order', crew: 'Crew', item: 'Assembly', jobsite: 'Jobsite', next_step: 'Next step', notes: 'Notes',
   qty: 'Quantity', qty_done: 'Quantity complete', budget_hours: 'Budget hours', actual_hours: 'Actual hours', due: 'Delivery date', stage: 'Stage' };
 
 function validDate(s) {
@@ -148,10 +174,10 @@ function clean(body, partial) {
     if (int && !Number.isInteger(n)) throw bad(`${LABEL[f]} must be a whole number`);
     o[f] = n;
   }
-  for (const f of ['priority', 'hold']) {
+  for (const f of ['priority', 'hold', 'neta']) {
     if (body[f] === undefined || body[f] === null || body[f] === '') continue;
     const v = body[f];
-    if (![0, 1, '0', '1', true, false, 'true', 'false'].includes(v)) throw bad(`${f === 'hold' ? 'On hold' : 'Priority'} must be 0 or 1`);
+    if (![0, 1, '0', '1', true, false, 'true', 'false'].includes(v)) throw bad(`${f === 'hold' ? 'On hold' : f === 'neta' ? 'NETA testing' : 'Priority'} must be yes or no`);
     o[f] = (v === 1 || v === '1' || v === true || v === 'true') ? 1 : 0;
   }
   if (body.due !== undefined && body.due !== null) {
@@ -179,17 +205,35 @@ function checkWo(wo, exceptId) {
 
 // ---- Data access ----------------------------------------------------------
 const now = () => new Date().toISOString();
-const BOARD_COLS = 'id,job,wo,crew,item,qty,qty_done,stage,due,priority,hold,next_step,budget_hours,actual_hours'; // never notes/jobsite
+const BOARD_COLS = 'id,job,wo,crew,item,qty,qty_done,stage,due,priority,hold,next_step,budget_hours,actual_hours,neta'; // never notes/jobsite/pm/files
+const MAT_COLS = `(SELECT COUNT(*) FROM materials m WHERE m.order_id=orders.id) AS mat_total, (SELECT COUNT(*) FROM materials m WHERE m.order_id=orders.id AND m.received=1) AS mat_got`;
 const q = {
+  active: () => db.prepare(`SELECT orders.*, ${MAT_COLS}, (SELECT COUNT(*) FROM files f WHERE f.order_id=orders.id) AS file_count FROM orders WHERE shipped_at IS NULL ORDER BY id DESC`).all(),
   all: () => db.prepare('SELECT * FROM orders ORDER BY id DESC').all(),
   get: id => db.prepare('SELECT * FROM orders WHERE id=?').get(id),
-  board: () => db.prepare(`SELECT ${BOARD_COLS} FROM orders
-      WHERE shipped_at IS NULL OR shipped_at > ?
-      ORDER BY priority DESC, CASE WHEN due='' THEN 1 ELSE 0 END, due, id`)
-      .all(new Date(Date.now() - SET.shippedHours * 3600e3).toISOString()),
+  board: () => db.prepare(`SELECT ${BOARD_COLS}, ${MAT_COLS} FROM orders WHERE shipped_at IS NULL
+      ORDER BY priority DESC, CASE WHEN due='' THEN 1 ELSE 0 END, due, id`).all(),
+  shippedRecent: () => db.prepare('SELECT COUNT(*) n FROM orders WHERE shipped_at > ?').get(new Date(Date.now() - 7 * 864e5).toISOString()).n,
+  catalog: (term, limit) => {
+    const like = '%' + String(term || '').replace(/[\\%_]/g, c => '\\' + c) + '%';
+    return db.prepare(`SELECT orders.*, ${MAT_COLS}, (SELECT COUNT(*) FROM files f WHERE f.order_id=orders.id) AS file_count FROM orders WHERE shipped_at IS NOT NULL
+      AND (job LIKE ?1 ESCAPE '\\' OR wo LIKE ?1 ESCAPE '\\' OR item LIKE ?1 ESCAPE '\\' OR jobsite LIKE ?1 ESCAPE '\\' OR pm LIKE ?1 ESCAPE '\\' OR crew LIKE ?1 ESCAPE '\\')
+      ORDER BY shipped_at DESC LIMIT ?2`).all(like, limit);
+  },
 };
 
 // Shipping rules in one place: shipped orders are complete, not held, and carry a shipped_at stamp.
+// Business rules that depend on the whole job (not just the fields sent): NETA is optional, and a job needs a due date once it leaves Request.
+function applyRules(o, cur) {
+  const neta = o.neta ?? cur?.neta ?? 0, stage = o.stage ?? cur?.stage ?? STAGES[0], due = o.due ?? cur?.due ?? '';
+  if (NETA_IDX >= 0 && stage === STAGES[NETA_IDX] && !neta) {
+    if (o.stage === stage) throw bad(`This job is marked as not needing NETA testing, so it can't be put in ${stage}. Tick "Requires NETA testing" first.`);
+    o.stage = STAGES[NETA_IDX + 1];                       // NETA switched off while the job sits in NETA: it moves on
+  }
+  const idx = STAGES.indexOf(o.stage ?? stage);
+  if (idx > 0 && !due && (o.stage !== undefined || o.due !== undefined)) throw bad('Set a delivery date before the job leaves Request');
+  return o;
+}
 function finalize(o, cur) {
   const r = { ...(cur || {}), ...o };
   r.qty = r.qty ?? 1; r.qty_done = r.qty_done ?? 0;
@@ -210,7 +254,7 @@ const broadcast = () => { for (const r of clients.keys()) { try { r.write('data:
 
 function save(row, id) {
   const cols = COLUMNS.map(c => c[0]);
-  const NUMERIC = new Set(['budget_hours', 'actual_hours', 'hold', 'qty', 'qty_done', 'priority']);
+  const NUMERIC = new Set(['budget_hours', 'actual_hours', 'hold', 'qty', 'qty_done', 'priority', 'neta']);
   const vals = cols.map(c => row[c] ?? (c === 'shipped_at' ? null : NUMERIC.has(c) ? 0 : ''));
   if (id) {
     db.prepare(`UPDATE orders SET ${cols.map(c => c + '=?')} WHERE id=?`).run(...vals, id);
@@ -225,7 +269,8 @@ function save(row, id) {
 }
 function insert(o) {
   checkWo(o.wo, 0);
-  const base = { job: '', wo: '', crew: '', budget_hours: 0, actual_hours: 0, hold: 0, jobsite: '', item: '', qty: 1, qty_done: 0, stage: STAGES[0], due: '', priority: 0, next_step: '', notes: '' };
+  applyRules(o, null);
+  const base = { job: '', wo: '', crew: '', budget_hours: 0, actual_hours: 0, hold: 0, jobsite: '', item: '', qty: 1, qty_done: 0, stage: STAGES[0], due: '', priority: 0, next_step: '', notes: '', neta: 0, pm: '' };
   const row = save(finalize({ ...base, ...o }, null));
   broadcast();
   return row;
@@ -234,29 +279,23 @@ function update(id, o) {
   const cur = q.get(id);
   if (!cur) return null;
   checkWo(o.wo, id);
+  applyRules(o, cur);
   const row = save(finalize(o, cur), id);
   broadcast();
   return row;
 }
 function remove(id) {
-  const r = db.prepare('DELETE FROM orders WHERE id=?').run(id);
-  if (r.changes) broadcast();
-  return r.changes > 0;
-}
-
-// ---- Demo data (only with SEED=1 on an empty database) --------------------
-if ((process.env.SEED === '1' || process.argv.includes('--seed')) && !db.prepare('SELECT 1 FROM orders').get()) {
-  const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-  [
-    ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Fabrication', d(3), 1, 'Shop Crew 2', 80, 56, 0, 'Finish welds, then QC'],
-    ['ATL18', 'FAB-0025', 'Conduit racks', 12, 0, 'Material Staging', d(6), 0, 'Shop Crew 1', 40, 0, 0, 'Allocate material'],
-    ['ATL16', 'FAB-0026', 'Strut assemblies', 48, 10, 'Cutting & Prep', d(2), 0, 'Shop Crew 3', 60, 20, 0, 'Finish cutting'],
-    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Fabrication', d(-1), 0, 'Shop Crew 2', 50, 55, 0, 'Add crew, finish today'],
-    ['ATL18', 'FAB-0028', 'Panel assemblies', 8, 8, 'QC', d(1), 0, 'QC', 10, 6, 0, 'Inspect and sign off'],
-    ['ATL22', 'FAB-0029', 'Hanger assemblies', 40, 40, 'Packaging & Staging', d(0), 1, 'Shipping', 16, 12, 0, 'Load truck by 2pm'],
-    ['ATL22', 'FAB-0030', 'Conduit bends', 36, 0, 'Procurement', d(8), 0, '', 30, 0, 1, 'Awaiting conduit delivery'],
-  ].forEach(([job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step]) =>
-    insert({ job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step }));
+  const stored = db.prepare('SELECT stored FROM files WHERE order_id=?').all(id).map(f => f.stored);
+  db.exec('BEGIN IMMEDIATE');
+  let n;
+  try {
+    db.prepare('DELETE FROM materials WHERE order_id=?').run(id); db.prepare('DELETE FROM files WHERE order_id=?').run(id);
+    n = db.prepare('DELETE FROM orders WHERE id=?').run(id).changes;
+    db.exec('COMMIT');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
+  stored.forEach(f => fs.rmSync(path.join(FILES_DIR, f), { force: true }));
+  if (n) broadcast();
+  return n > 0;
 }
 
 // ---- Backups: hourly refresh of today's copy; newest 14 days kept ----------
@@ -316,6 +355,15 @@ function readBody(req) {
   });
 }
 
+function readRaw(req, max) {
+  return new Promise((ok, fail) => {
+    const chunks = []; let n = 0, dead = false;
+    req.on('data', c => { if (dead) return; n += c.length; if (n > max) { dead = true; req.resume(); fail(new HttpError(413, `File too large (max ${Math.round(max / 1048576)} MB)`)); return; } chunks.push(c); });
+    req.on('end', () => { if (!dead) ok(Buffer.concat(chunks)); });
+    req.on('error', () => fail(bad('Upload interrupted')));
+  });
+}
+
 // Failed-PIN throttle: 5 misses per client IP, then locked for a minute.
 const fails = new Map();
 function pinGate(req) {
@@ -341,14 +389,98 @@ const STATIC = { '/': 'board.html', '/admin': 'admin.html', '/qr.js': 'qr.js', '
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 const MAX_SSE = 200, MAX_SSE_IP = 40;
 
+
+// ---- Materials, files, build-sheet reading ------------------------------------
+const FILE_TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', csv: 'text/csv', txt: 'text/plain',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  doc: 'application/msword', dwg: 'application/octet-stream', dxf: 'application/octet-stream' };
+const needOrder = id => { const o = db.prepare('SELECT id FROM orders WHERE id=?').get(id); if (!o) throw new HttpError(404, 'Order not found'); return o; };
+const materialsOf = id => db.prepare('SELECT id,name,qty,received,received_at FROM materials WHERE order_id=? ORDER BY id').all(id);
+const filesOf = id => db.prepare('SELECT id,name,size,created_at FROM files WHERE order_id=? ORDER BY id').all(id);
+function cleanMaterial(m) {
+  if (!m || typeof m !== 'object') throw bad('Each material needs a name');
+  const name = typeof m.name === 'string' ? m.name.trim() : '', qty = typeof m.qty === 'string' || typeof m.qty === 'number' ? String(m.qty).trim() : '';
+  if (!name || name.length > 160) throw bad('A material name must be 1 to 160 characters');
+  if (qty.length > 40) throw bad('A material quantity is too long (max 40 characters)');
+  return { name, qty };
+}
+function addMaterials(orderId, items) {
+  if (!Array.isArray(items) || !items.length || items.length > 300) throw bad('Send 1 to 300 materials at a time');
+  const have = db.prepare('SELECT COUNT(*) n FROM materials WHERE order_id=?').get(orderId).n;
+  if (have + items.length > 1000) throw bad('A job can have at most 1000 materials');
+  const rows = items.map(cleanMaterial);
+  db.exec('BEGIN IMMEDIATE');
+  try { const st = db.prepare('INSERT INTO materials (order_id,name,qty) VALUES (?,?,?)'); rows.forEach(m => st.run(orderId, m.name, m.qty)); db.exec('COMMIT'); }
+  catch (e) { try { db.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
+  db.prepare('UPDATE orders SET updated_at=? WHERE id=?').run(now(), orderId);
+  broadcast();
+}
+const safeName = n => String(n || 'file').replace(/[\\/\u0000-\u001f\u007f"]/g, '_').replace(/^\.+/, '').trim().slice(0, 120) || 'file';
+async function saveFile(orderId, rawName, buf) {
+  needOrder(orderId);
+  const name = safeName(rawName), ext = (name.split('.').pop() || '').toLowerCase();
+  if (!FILE_TYPES[ext] || !name.includes('.')) throw bad('That file type is not allowed. Use PDF, image, Excel, Word, CSV or text files.');
+  if (!buf.length) throw bad('The file is empty');
+  if (ext === 'pdf' && buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw bad('That file is not a valid PDF');
+  if (db.prepare('SELECT COUNT(*) n FROM files WHERE order_id=?').get(orderId).n >= 25) throw bad('A job can have at most 25 files');
+  fs.mkdirSync(FILES_DIR, { recursive: true });
+  const stored = `${orderId}-${crypto.randomUUID()}`;
+  fs.writeFileSync(path.join(FILES_DIR, stored), buf, { mode: 0o640 });
+  const id = Number(db.prepare('INSERT INTO files (order_id,name,size,stored,created_at) VALUES (?,?,?,?,?)').run(orderId, name, buf.length, stored, now()).lastInsertRowid);
+  db.prepare('UPDATE orders SET updated_at=? WHERE id=?').run(now(), orderId);
+  broadcast();
+  return { id, name, size: buf.length };
+}
+let extracting = 0;
+async function extractMaterials(orderId, fileId) {
+  if (!ANTHROPIC_KEY) throw new HttpError(501, 'Automatic material lists are not set up on this server. Ask IT to set ANTHROPIC_API_KEY, or type the list in.');
+  const f = db.prepare('SELECT * FROM files WHERE id=? AND order_id=?').get(fileId, orderId);
+  if (!f) throw new HttpError(404, 'File not found');
+  if (!/\.pdf$/i.test(f.name)) throw bad('Only PDF build sheets can be read automatically');
+  if (f.size > 20 * 1024 * 1024) throw bad('That PDF is too large to read automatically (max 20 MB)');
+  if (extracting >= 2) throw new HttpError(503, 'Another build sheet is being read. Try again in a minute.');
+  extracting++;
+  try {
+    const data = fs.readFileSync(path.join(FILES_DIR, f.stored)).toString('base64');
+    let resp;
+    try {
+      resp = await fetch(`${ANTHROPIC_URL}/v1/messages`, {
+        method: 'POST', signal: AbortSignal.timeout(150e3),
+        headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: EXTRACT_MODEL, max_tokens: 8000,
+          tools: [{ name: 'record_materials', description: 'Record the bill of materials found in the build sheet.',
+            input_schema: { type: 'object', required: ['items'], properties: { items: { type: 'array', items: { type: 'object', required: ['name', 'qty'],
+              properties: { name: { type: 'string', description: 'Material description including size/spec/part number' }, qty: { type: 'string', description: 'Quantity with unit, e.g. "40 ft" or "12"' } } } } } } }],
+          tool_choice: { type: 'tool', name: 'record_materials' },
+          messages: [{ role: 'user', content: [
+            { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } },
+            { type: 'text', text: 'This is a prefabrication build sheet for an electrical contractor. List every material, part and component that has to be ordered or pulled to build the assembly (a bill of materials). One entry per distinct item. Copy descriptions, sizes and part numbers exactly as written; do not invent items or quantities. If a quantity is not stated, use an empty string.' }] }],
+        }),
+      });
+    } catch (e) { throw new HttpError(502, `Could not reach the reading service (${e.name === 'TimeoutError' ? 'timed out' : 'network error'}). Type the list in, or try again.`); }
+    if (!resp.ok) { log('error', `material extraction failed: HTTP ${resp.status}`); throw new HttpError(502, `The reading service refused the request (HTTP ${resp.status}). Ask IT to check the API key and network access.`); }
+    const j = await resp.json().catch(() => null);
+    const block = j && Array.isArray(j.content) ? j.content.find(b => b.type === 'tool_use') : null;
+    const raw = block && block.input && Array.isArray(block.input.items) ? block.input.items : null;
+    if (!raw) throw new HttpError(502, 'The build sheet could not be read. Type the list in instead.');
+    const items = [];
+    for (const m of raw.slice(0, 300)) {
+      if (!m || typeof m.name !== 'string' || !m.name.trim()) continue;
+      items.push({ name: m.name.trim().slice(0, 160), qty: String(m.qty ?? '').trim().slice(0, 40) });
+    }
+    return { items };
+  } finally { extracting--; }
+}
+
 // ---- Settings API -----------------------------------------------------------
 function lastBackup() {
   try { const d = path.join(DATA_DIR, 'backups'); const t = fs.readdirSync(d).filter(n => n.endsWith('.db')).map(n => fs.statSync(path.join(d, n)).mtimeMs); return t.length ? new Date(Math.max(...t)).toISOString() : null; }
   catch { return null; }
 }
 function settingsView() {
-  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, shippedHours: SET.shippedHours,
-    info: { orders: db.prepare('SELECT COUNT(*) n FROM orders').get().n, lastBackup: lastBackup(), screens: clients.size, boardKeySet: !!BOARD_KEY, pinChangedHere: !!PIN_HASH, production: PROD, now: now() } };
+  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, 
+    info: { orders: db.prepare('SELECT COUNT(*) n FROM orders').get().n, lastBackup: lastBackup(), screens: clients.size, boardKeySet: !!BOARD_KEY, pinChangedHere: !!PIN_HASH, production: PROD, now: now(), extract: !!ANTHROPIC_KEY, files: db.prepare('SELECT COUNT(*) n FROM files').get().n, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null } };
 }
 function intIn(v, lo, hi, label) {
   const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v;
@@ -361,7 +493,6 @@ function applySettings(body) {
   if (body.name !== undefined) { const v = typeof body.name === 'string' ? body.name.trim() : ''; if (!v || v.length > 60) throw bad('Board name must be 1 to 60 characters'); next.name = v; }
   if (body.dueSoonDays !== undefined) next.dueSoonDays = intIn(body.dueSoonDays, 0, 14, '"Due soon" days');
   if (body.pageSeconds !== undefined) next.pageSeconds = intIn(body.pageSeconds, 3, 120, 'Seconds per page');
-  if (body.shippedHours !== undefined) next.shippedHours = intIn(body.shippedHours, 1, 720, 'Hours to keep shipped jobs on the TV');
   if (body.stages !== undefined) {
     if (!Array.isArray(body.stages) || body.stages.length !== STAGES.length) throw bad(`There must be exactly ${STAGES.length} stages (adding or removing stages is done by IT)`);
     const names = body.stages.map(x => (typeof x === 'string' ? x.trim() : ''));
@@ -395,8 +526,27 @@ function applySettings(body) {
     }
   }
   if (next.stages && !next.production) putSet('production', SET.production);
-  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'shippedHours', 'production']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
+  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'production']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
   broadcast();
+}
+
+// ---- Demo data (only with SEED=1 on an empty database) --------------------
+if ((process.env.SEED === '1' || process.argv.includes('--seed')) && !db.prepare('SELECT 1 FROM orders').get()) {
+  const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  [
+    ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Assembly', d(3), 1, 'Shop Crew 2', 80, 56, 0, 'Finish welds, then labeling', 1, 'M. Rivera'],
+    ['ATL18', 'FAB-0025', 'Conduit racks', 12, 0, 'Kitting Storage', d(6), 0, 'Shop Crew 1', 40, 0, 0, 'Stage miscellaneous material', 0, 'T. Nguyen'],
+    ['ATL16', 'FAB-0026', 'Strut assemblies', 48, 10, 'Kitting', d(2), 0, 'Shop Crew 3', 60, 20, 0, 'Finish kits for build sheet', 0, 'M. Rivera'],
+    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Assembly', d(-1), 0, 'Shop Crew 2', 50, 55, 0, 'Add crew, finish today', 1, 'D. Patel'],
+    ['ATL18', 'FAB-0028', 'Panel assemblies', 8, 8, 'QA/QC', d(1), 0, 'QC', 10, 6, 0, 'Inspect and sign off', 1, 'T. Nguyen'],
+    ['ATL22', 'FAB-0029', 'Hanger assemblies', 40, 40, 'Ready to Ship', d(0), 1, 'Shipping', 16, 12, 0, 'Load truck by 2pm', 0, 'D. Patel'],
+    ['ATL22', 'FAB-0030', 'Conduit bends', 36, 0, 'Material Procurement', d(8), 0, '', 30, 0, 1, 'Awaiting conduit delivery', 0, 'M. Rivera'],
+    ['ATL24', 'FAB-0031', 'Switchgear skids', 4, 0, 'Request', '', 0, '', 0, 0, 0, 'PM to set due date', 1, 'D. Patel'],
+  ].forEach(([job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step, neta, pm]) => {
+    const o = insert({ job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step, neta, pm });
+    if (wo === 'FAB-0030') addMaterials(o.id, [{ name: '3/4" EMT conduit, 10 ft', qty: '40' }, { name: '3/4" EMT couplings', qty: '60' }, { name: 'Strut straps', qty: '80' }]);
+    if (wo === 'FAB-0030') { const m = materialsOf(o.id)[0]; db.prepare('UPDATE materials SET received=1, received_at=? WHERE id=?').run(now(), m.id); }
+  });
 }
 
 // ---- Server ---------------------------------------------------------------
@@ -428,7 +578,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/board' && req.method === 'GET') {
       if (!keyOk()) return send(res, 401, { error: 'Board key required' });
-      return send(res, 200, { name: SET.name, stages: STAGES, orders: q.board(), now: now(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, production: SET.production.map(i => STAGES[i]).filter(Boolean) });
+      return send(res, 200, { name: SET.name, stages: STAGES, orders: q.board(), shipped7d: q.shippedRecent(), netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null, now: now(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, production: SET.production.map(i => STAGES[i]).filter(Boolean) });
     }
 
     if (p.startsWith('/api/')) {
@@ -444,7 +594,50 @@ const server = http.createServer(async (req, res) => {
         log('info', `admin PIN changed from ${clientIp(req)}`);
         return send(res, 200, { ok: true });
       }
-      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.all(), boardKey: BOARD_KEY });
+      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.active(), boardKey: BOARD_KEY, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null, extract: !!ANTHROPIC_KEY });
+      if (p === '/api/catalog' && req.method === 'GET') {
+        const lim = Math.min(Math.max(parseInt(url.searchParams.get('limit'), 10) || 100, 1), 500);
+        return send(res, 200, { orders: q.catalog(url.searchParams.get('q') || '', lim) });
+      }
+      let mm;
+      if ((mm = p.match(/^\/api\/orders\/(\d+)\/materials$/))) {
+        const oid = +mm[1]; needOrder(oid);
+        if (req.method === 'GET') return send(res, 200, { materials: materialsOf(oid) });
+        if (req.method === 'POST') { const b = await readBody(req); addMaterials(oid, b && b.items); return send(res, 201, { materials: materialsOf(oid) }); }
+      }
+      if ((mm = p.match(/^\/api\/orders\/(\d+)\/materials\/extract$/)) && req.method === 'POST') {
+        const oid = +mm[1]; needOrder(oid); const b = await readBody(req);
+        return send(res, 200, await extractMaterials(oid, Number(b && b.file_id)));
+      }
+      if ((mm = p.match(/^\/api\/materials\/(\d+)$/))) {
+        const mid = +mm[1], cur = db.prepare('SELECT * FROM materials WHERE id=?').get(mid);
+        if (!cur) return send(res, 404, { error: 'Material not found' });
+        if (req.method === 'PATCH') {
+          const b = await readBody(req); if (!b || typeof b !== 'object') throw bad('Request body must be a JSON object');
+          let { name, qty } = cur, rec = cur.received, at = cur.received_at;
+          if (b.name !== undefined || b.qty !== undefined) ({ name, qty } = cleanMaterial({ name: b.name ?? cur.name, qty: b.qty ?? cur.qty }));
+          if (b.received !== undefined) { if (![true, false, 0, 1].includes(b.received)) throw bad('"received" must be true or false'); rec = b.received ? 1 : 0; at = rec ? (cur.received ? cur.received_at : now()) : null; }
+          db.prepare('UPDATE materials SET name=?,qty=?,received=?,received_at=? WHERE id=?').run(name, qty, rec, at, mid);
+          db.prepare('UPDATE orders SET updated_at=? WHERE id=?').run(now(), cur.order_id); broadcast();
+          return send(res, 200, db.prepare('SELECT id,name,qty,received,received_at FROM materials WHERE id=?').get(mid));
+        }
+        if (req.method === 'DELETE') { db.prepare('DELETE FROM materials WHERE id=?').run(mid); broadcast(); return send(res, 200, { ok: true }); }
+      }
+      if ((mm = p.match(/^\/api\/orders\/(\d+)\/files$/))) {
+        const oid = +mm[1]; needOrder(oid);
+        if (req.method === 'GET') return send(res, 200, { files: filesOf(oid) });
+        if (req.method === 'POST') return send(res, 201, await saveFile(oid, url.searchParams.get('name'), await readRaw(req, MAX_FILE)));
+      }
+      if ((mm = p.match(/^\/api\/files\/(\d+)$/))) {
+        const f = db.prepare('SELECT * FROM files WHERE id=?').get(+mm[1]);
+        if (!f) return send(res, 404, { error: 'File not found' });
+        if (req.method === 'GET') {
+          let buf; try { buf = fs.readFileSync(path.join(FILES_DIR, f.stored)); } catch { return send(res, 404, { error: 'The file is missing from the server disk' }); }
+          const ext = f.name.split('.').pop().toLowerCase();
+          return send(res, 200, buf, FILE_TYPES[ext] || 'application/octet-stream', { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Content-Security-Policy': "default-src 'none'; sandbox" });
+        }
+        if (req.method === 'DELETE') { db.prepare('DELETE FROM files WHERE id=?').run(f.id); fs.rmSync(path.join(FILES_DIR, f.stored), { force: true }); broadcast(); return send(res, 200, { ok: true }); }
+      }
       if (p === '/api/export.csv' && req.method === 'GET') {
         const rows = q.all(), cols = COLUMNS.map(c => c[0]).concat('id');
         const body = [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\r\n');
