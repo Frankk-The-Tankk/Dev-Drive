@@ -29,8 +29,9 @@ h1+small{display:block;font-size:.95vw;color:var(--mute);letter-spacing:.15em;te
 #banner{display:none;background:var(--bad);color:#fff;font-weight:800;font-size:1.6vw;text-align:center;padding:.5vw;border-radius:.6vw}
 main{flex:1;display:grid;gap:.6vw;min-height:0}
 .col{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;display:flex;flex-direction:column;min-width:0;min-height:0}
-.col h2{margin:0;padding:.6vw .7vw;font-size:1.05vw;text-transform:uppercase;letter-spacing:.04em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between;gap:.4vw;min-height:3.3vw;align-items:flex-start}
-.col h2 em{font-style:normal;color:var(--mute);font-weight:800;font-size:1.3vw;flex:none;margin-left:auto}
+.col h2{margin:0;padding:.6vw .6vw;font-size:.84vw;text-transform:uppercase;letter-spacing:.02em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between;gap:.4vw;height:3.9vw;flex:none;align-items:center}   /* every title block is the same height, whether the name takes one line or two, so all the cards start level */
+.col h2>span{min-width:0;line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.col h2 em{font-style:normal;color:var(--mute);font-weight:800;font-size:1.2vw;flex:none;margin-left:auto}
 .cards{padding:.45vw;display:flex;flex-direction:column;gap:.45vw;overflow:hidden;flex:1;min-height:0;position:relative}
 .card{max-height:100%;overflow:hidden;background:var(--card);border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
 .card.prod{border-color:var(--prod)}.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.75}
@@ -162,7 +163,7 @@ function render() {
   const main = $('cols'); main.style.gridTemplateColumns = `repeat(${stages.length},minmax(0,1fr))`;
   const cols = stages.map(st => {
     const list = orders.filter(o => stageOf(o) === st);
-    const col = el('section', 'col'), h = el('h2', '', I.stage(st)); h.append(el('em', '', list.length)); col.append(h);
+    const col = el('section', 'col'), h = el('h2'); h.append(el('span', '', I.stage(st)), el('em', '', list.length)); col.append(h);
     const box = el('div', 'cards'); col.append(box);
     return { st, list, col, box };
   });
