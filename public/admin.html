@@ -49,6 +49,11 @@ select.assign{width:auto;min-width:150px;max-width:100%;flex:1 1 150px}
 .cchip{display:block;width:100%;text-align:left;min-height:0;padding:3px 6px;border-radius:6px;background:#e3f0fb;color:var(--navy);font-size:12.5px;font-weight:700;line-height:1.2;overflow:hidden;border-left:4px solid var(--accent)}
 .cchip small{display:block;font-weight:500;color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cchip.late{background:#fde8e6;border-left-color:var(--bad)}.cchip.hold{background:#ece6ff;border-left-color:#7b5cff}.cchip.rush{background:#fff3cd;border-left-color:#e0a800}
+select.assign{margin-left:auto}
+.cchip.clash{border-left-color:var(--bad);box-shadow:inset 0 0 0 1.5px var(--bad)}.cchip.free{border-style:dashed;border-left-style:dashed;border-top:1px dashed #9db8d0;border-right:1px dashed #9db8d0;border-bottom:1px dashed #9db8d0}
+.cchip.sel{outline:3px solid var(--accent)}.cchip.drag{opacity:.45}.cday.over{background:#e3f0fb;outline:2px dashed var(--accent)}.cday.busy{background:#fff7e6}.cday .wn{margin-left:4px;color:var(--bad)}
+.cq{background:var(--card);border:2px solid var(--accent);border-radius:12px;padding:12px;margin:8px 0}
+.cload{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}.cload .cl{min-height:34px;padding:4px 12px;border-radius:99px;background:#e6eaf0;color:var(--navy);font-size:14px}.cload .cl.warn{background:#fff3cd;color:#664d03}.cload .cl.on{background:var(--navy);color:#fff}
 .cmore{background:transparent;color:var(--accent);min-height:0;padding:2px 4px;font-size:12.5px;text-align:left}
 .cagenda{display:none}.cagenda h4{margin:12px 0 4px;font-size:15px}.cagenda .cchip{margin:4px 0;font-size:15px;padding:8px 10px}
 .csec{margin-top:14px}.csec h4{margin:0 0 6px}.csec .cchip{display:inline-block;width:auto;max-width:100%;margin:0 6px 6px 0}
@@ -129,10 +134,11 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
       <div><label for="s_name">Company / board name (shown on the TV)</label><input id="s_name" maxlength="60"></div>
       <div><label for="s_page">TV: seconds per page when a column is full</label><input id="s_page" type="number" min="3" max="120" step="1"></div>
       <div><label for="s_soon">Turn cards amber this many days before due</label><input id="s_soon" type="number" min="0" max="14" step="1"></div>
+      <div><label for="s_lim">Calendar: warn when one person has this many jobs due the same day</label><input id="s_lim" type="number" min="1" max="20" step="1"></div>
     </div>
     <h4>Employees</h4>
     <p class="sub">One name per line. These names fill the “Assigned to” dropdown on every job and the Calendar filter. Removing a name here does not change jobs already assigned to that person.</p>
-    <textarea id="s_emps" rows="6" maxlength="12000" aria-label="Employee names"></textarea>
+    <textarea id="s_emps" rows="6" maxlength="12400" aria-label="Employee names"></textarea>
     <h4>Stages, in workflow order</h4>
     <p class="sub">Renaming a stage renames it on every job. Tick the stages where work is actively being done: those cards show cyan on the TV. The final stage is where jobs leave the board and go to the Catalog. Adding or removing stages is done by IT.</p>
     <div id="s_stages"></div>
@@ -147,12 +153,12 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <div class="row"><button type="button" id="p_save">Change PIN</button></div>
     <hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
     <h4>System</h4><div id="s_info" class="sub"></div>
-    <hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
+    <div id="s_clear"><hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
     <h4 style="color:var(--bad)">Clear all data</h4>
     <p class="sub">Deletes every job, its material list and its uploaded files so you can start from an empty board, for example to test with your own work. Settings, stage names and the PIN are kept. A copy of the database is saved on the server first, but uploaded files are removed for good. This cannot be undone from this page.</p>
     <label class="chk"><input type="checkbox" id="c_emps"> Also clear the employee list</label>
     <div class="row"><input id="c_word" autocomplete="off" placeholder="Type CLEAR ALL to confirm" aria-label="Type CLEAR ALL to confirm" style="flex:1 1 220px"><button type="button" class="del" id="c_go" disabled>Clear all data</button></div>
-    <div id="c_err" role="alert"></div>
+    <div id="c_err" role="alert"></div></div>
     <p class="sub">The web address, HTTPS, the data disk, backups and the TV access key are controlled by IT.</p>
   </form>
   <div class="tabs"><button type="button" id="tab_active" class="on">Active jobs</button><button type="button" id="tab_cal" class="sec">Calendar</button><button type="button" id="tab_cat" class="sec">Catalog (shipped)</button></div>
@@ -165,7 +171,7 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <script>
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], CATALL = [], FILES = [], EMPS = [], CALM = new Date(new Date().getFullYear(), new Date().getMonth(), 1), CALEMP = '', CALX = new Set(), CALV = '';   // CALV: '' = grid on wide screens and list on narrow ones, or the user's own choice
+let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], CATALL = [], FILES = [], EMPS = [], CALM = new Date(new Date().getFullYear(), new Date().getMonth(), 1), CALEMP = '', CALX = new Set(), CALV = '', CALSEL = 0, CALDRAFT = null, DRAG = 0, JOBS_LIMIT = 2;   // CALV: '' = grid on wide screens and list on narrow ones, or the user's own choice
 
 const FIELDS = [
   ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }], ['pm', 'Project manager', 'text', { maxlength: 60 }],
@@ -190,9 +196,12 @@ async function api(path, method = 'GET', body, raw) {
 }
 function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidden = true; $('login').hidden = false; $('msg').textContent = note || ''; $('pin').value = ''; }
 
+let REDRAW = false;
+const inUse = () => { const a = document.activeElement; return !!(a && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName) && $('list').contains(a) && !a.closest('form')); };
+document.addEventListener('focusout', () => setTimeout(() => { if (REDRAW && !inUse()) { REDRAW = false; draw(); } }, 250));
 async function load() {
   try {
-    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; EMPS = j.employees || []; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; if (!(document.activeElement && document.activeElement.classList.contains('assign'))) draw();   // do not close a dropdown the user has open
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; EMPS = j.employees || []; JOBS_LIMIT = j.jobsPerDayLimit || 2; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; if (inUse()) REDRAW = true; else draw();   // never rebuild the page under a dropdown or box the user is using
     if (VIEW === 'catalog') loadCatalog();   // keep the Catalog tab fresh too
     const p = new URLSearchParams(location.search);
     if (!ONCE && (p.get('wo') || p.get('id'))) {
@@ -263,42 +272,97 @@ function empOptions(sel, cur) {
   sel.value = cur || '';
 }
 
-// ---- Calendar: every active job on its delivery date, one month at a time ----
+// ---- Calendar: the supervisors' scheduling board. Every active job sits on its delivery date. Drag a job to another day (or click it and pick a date and a person), and the workload strip warns when someone has too many jobs due the same day ----
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-function chip(o) {
+const cap = s => I.lang === 'es' ? s : s.charAt(0).toUpperCase() + s.slice(1);   // Spanish month names stay lower case
+const NONE = '\u0000none';
+const dayLabel = key => new Date(key + 'T00:00:00').toLocaleDateString(I.loc, { weekday: 'short', month: 'short', day: 'numeric' });
+function load_by_day() {   // {date: {person: [jobs]}} over ALL active jobs, so a filter never hides a clash
+  const m = {}; for (const o of ORDERS) if (o.due && o.crew) ((m[o.due] = m[o.due] || {})[o.crew] = (m[o.due][o.crew] || [])).push(o);
+  return m;
+}
+function chip(o, clash) {
   const d = days(o.due), cls = o.hold ? 'hold' : d !== null && d < 0 ? 'late' : o.priority ? 'rush' : '';
-  const b = el('button', 'cchip ' + cls); b.type = 'button'; b.append(document.createTextNode(`${o.wo || o.job}${o.wo ? ' · ' + o.job : ''}`));
+  const b = el('button', 'cchip ' + cls + (clash ? ' clash' : '') + (!o.crew ? ' free' : '') + (CALSEL === o.id ? ' sel' : '')); b.type = 'button';
+  b.append(document.createTextNode(`${clash ? '⚠ ' : ''}${o.wo || o.job}${o.wo ? ' · ' + o.job : ''}`));
   b.append(el('small', '', `${o.crew || t('Unassigned')} · ${I.stage(o.stage)}`));
-  b.title = `${o.wo || o.job} · ${o.job} — ${o.item}\n${o.crew || t('Unassigned')} · ${I.stage(o.stage)}${o.due ? ' · ' + t('due {d}', { d: o.due }) : ''}${o.hold ? ' · ' + t('⏸ ON HOLD') : ''}`;
-  b.onclick = () => openForm(o); return b;
+  b.title = `${o.wo || o.job} · ${o.job} — ${o.item}\n${o.crew || t('Unassigned')} · ${I.stage(o.stage)}${o.due ? ' · ' + t('due {d}', { d: o.due }) : ''}${o.hold ? ' · ' + t('⏸ ON HOLD') : ''}${clash ? '\n' + t('⚠ {p} has {n} jobs due this day', { p: o.crew, n: clash }) : ''}`;
+  b.draggable = true;
+  b.ondragstart = e => { DRAG = o.id; e.dataTransfer.setData('text/plain', String(o.id)); e.dataTransfer.effectAllowed = 'move'; b.classList.add('drag'); };
+  b.ondragend = () => { DRAG = 0; b.classList.remove('drag'); document.querySelectorAll('.cday.over').forEach(x => x.classList.remove('over')); };
+  b.onclick = () => { CALSEL = CALSEL === o.id ? 0 : o.id; CALDRAFT = null; drawCal(); };
+  return b;
+}
+async function moveTo(id, key) {
+  const o = ORDERS.find(x => x.id === id); if (!o || o.due === key) return;
+  try { await api('orders/' + id, 'PATCH', { due: key }); toast(t('Moved {x} to {d}', { x: o.wo || o.job, d: dayLabel(key) })); await load(); }
+  catch (e) { toast(e.message, true); await load(); }
+}
+function schedPanel() {
+  const o = ORDERS.find(x => x.id === CALSEL); if (!o) { CALSEL = 0; return null; }
+  if (!CALDRAFT || CALDRAFT.id !== o.id) CALDRAFT = { id: o.id, due: o.due || '', crew: o.crew || '' };
+  const p = el('div', 'cq'), head = el('div', 'row');
+  head.append(el('strong', 'grow', `${o.wo || o.job} · ${o.job} — ${o.item}`), el('span', 'pill', I.stage(o.stage)));
+  const g = el('div', 'grid'), w1 = el('div'), w2 = el('div'), l1 = el('label', '', t('Delivery date')), l2 = el('label', '', t('Assigned to'));
+  const di = el('input'); di.type = 'date'; di.value = CALDRAFT.due; di.id = 'cq_due'; l1.htmlFor = 'cq_due'; di.oninput = () => { CALDRAFT.due = di.value; };
+  const se = el('select'); se.id = 'cq_crew'; l2.htmlFor = 'cq_crew'; empOptions(se, CALDRAFT.crew); se.onchange = () => { CALDRAFT.crew = se.value; };
+  w1.append(l1, di); w2.append(l2, se); g.append(w1, w2);
+  const b = el('div', 'row'); b.style.marginTop = '8px';
+  const save = el('button', '', t('Save schedule')); save.type = 'button';
+  save.onclick = async () => {
+    const body = {}; if (CALDRAFT.due !== (o.due || '')) body.due = CALDRAFT.due; if (CALDRAFT.crew !== (o.crew || '')) body.crew = CALDRAFT.crew;
+    if (!Object.keys(body).length) { toast(t('Nothing changed')); return; }
+    save.disabled = true;
+    try { await api('orders/' + o.id, 'PATCH', body); toast(t('Schedule saved')); CALSEL = 0; CALDRAFT = null; await load(); } catch (e) { toast(e.message, true); save.disabled = false; }
+  };
+  const full = el('button', 'sec', t('Open full job')); full.type = 'button'; full.onclick = () => openForm(o);
+  const cl = el('button', 'sec', t('Close')); cl.type = 'button'; cl.onclick = () => { CALSEL = 0; CALDRAFT = null; drawCal(); };
+  b.append(save, full, cl); p.append(head, g, b); return p;
 }
 function drawCal() {
+  const limit = JOBS_LIMIT, byDay = load_by_day();
+  const clashOf = o => { const n = o.due && o.crew && byDay[o.due] && byDay[o.due][o.crew] ? byDay[o.due][o.crew].length : 0; return n >= limit && n > 1 ? n : 0; };
   const who = [...new Set(ORDERS.map(o => o.crew).filter(Boolean).concat(EMPS))].sort((a, b) => a.localeCompare(b));
-  const list = visible().filter(o => !CALEMP || (CALEMP === '\u0000none' ? !o.crew : o.crew === CALEMP));
+  if (CALEMP && CALEMP !== NONE && !who.includes(CALEMP)) CALEMP = '';   // the chosen person is gone from the list: show everyone again
+  const list = visible().filter(o => !CALEMP || (CALEMP === NONE ? !o.crew : o.crew === CALEMP));
   const by = {}; list.forEach(o => { if (o.due) (by[o.due] = by[o.due] || []).push(o); });
-  const first = ymd(CALM), todayKey = ymd(new Date()), monthName = cap(CALM.toLocaleDateString(I.loc, { month: 'long', year: 'numeric' }));
-  const inMonth = list.filter(o => o.due && o.due.slice(0, 7) === first.slice(0, 7)).length;
+  const first = ymd(CALM), todayKey = ymd(new Date()), monthName = cap(CALM.toLocaleDateString(I.loc, { month: 'long', year: 'numeric' })), mk = first.slice(0, 7);
+  const inMonth = list.filter(o => o.due && o.due.slice(0, 7) === mk).length;
   const bar = el('div', 'cbar'), prev = el('button', 'sec', t('◀ Previous')), now = el('button', 'sec', t('This month')), next = el('button', 'sec', t('Next month ▶'));
   prev.onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
   next.onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 1); drawCal(); };
   now.onclick = () => { const d = new Date(); CALM = new Date(d.getFullYear(), d.getMonth(), 1); drawCal(); };
-  const sel = el('select'); sel.setAttribute('aria-label', t('Show jobs assigned to')); sel.append(new Option(t('Everyone'), ''), new Option(t('Unassigned'), '\u0000none'), ...who.map(n => new Option(n, n))); sel.value = CALEMP;
+  const sel = el('select'); sel.setAttribute('aria-label', t('Show jobs assigned to')); sel.append(new Option(t('Everyone'), ''), new Option(t('Unassigned'), NONE), ...who.map(n => new Option(n, n))); sel.value = CALEMP;
   sel.onchange = () => { CALEMP = sel.value; drawCal(); };
   const narrow = matchMedia('(max-width:700px)').matches, showing = CALV || (narrow ? 'list' : 'grid');
   const vb = el('button', 'sec', showing === 'grid' ? t('List view') : t('Month view')); vb.type = 'button'; vb.onclick = () => { CALV = showing === 'grid' ? 'list' : 'grid'; drawCal(); };
   bar.append(prev, el('h3', '', monthName), now, next, vb, sel);
-  const out = [bar, el('p', 'sub', t('{n} due this month', { n: inMonth }) + ' · ' + t('Click a job to open it.'))];
-  // month grid (wide screens)
+  const out = [bar];
+  // workload strip: jobs due this month per person, busy days flagged, and how many jobs still need someone
+  const mine = {}, busy = {}; let unassigned = 0;
+  for (const o of ORDERS) { if (!o.due || o.due.slice(0, 7) !== mk) continue; if (!o.crew) { unassigned++; continue; } mine[o.crew] = (mine[o.crew] || 0) + 1; }
+  for (const [day, ppl] of Object.entries(byDay)) if (day.slice(0, 7) === mk) for (const [p, js] of Object.entries(ppl)) if (js.length >= limit && js.length > 1) busy[p] = (busy[p] || 0) + 1;
+  const strip = el('div', 'cload'); strip.append(el('strong', '', t('Workload this month') + ':'));
+  const names = Object.keys(mine).sort((a, b) => a.localeCompare(b));
+  names.forEach(n => { const c = el('button', 'cl' + (busy[n] ? ' warn' : '') + (CALEMP === n ? ' on' : '')); c.type = 'button'; c.textContent = `${n} · ${mine[n]}${busy[n] ? ' ⚠' + busy[n] : ''}`; c.title = busy[n] ? t('{p} has {n} day(s) with {l} or more jobs due', { p: n, n: busy[n], l: limit }) : n; c.onclick = () => { CALEMP = CALEMP === n ? '' : n; drawCal(); }; strip.append(c); });
+  if (unassigned) { const c = el('button', 'cl warn' + (CALEMP === NONE ? ' on' : '')); c.type = 'button'; c.textContent = t('Needs a person · {n}', { n: unassigned }); c.onclick = () => { CALEMP = CALEMP === NONE ? '' : NONE; drawCal(); }; strip.append(c); }
+  if (!names.length && !unassigned) strip.append(el('span', 'sub', t('Nothing is due this month.')));
+  out.push(strip, el('p', 'sub', t('{n} due this month', { n: inMonth }) + ' · ' + t('Drag a job to another day to reschedule it, or click it to pick a date and a person.')));
+  const panel = schedPanel(); if (panel) out.push(panel);
+  // month grid (wide screens); every day is a drop target
   const grid = el('div', 'cgrid');
   for (let i = 0; i < 7; i++) grid.append(el('div', 'cwd', new Date(2023, 0, 1 + i).toLocaleDateString(I.loc, { weekday: 'short' })));
   const start = new Date(CALM.getFullYear(), CALM.getMonth(), 1 - CALM.getDay()), weeks = Math.ceil((CALM.getDay() + new Date(CALM.getFullYear(), CALM.getMonth() + 1, 0).getDate()) / 7);
   for (let k = 0; k < weeks * 7; k++) {
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + k), key = ymd(d), jobs = by[key] || [];
-    const cell = el('div', 'cday' + (d.getMonth() !== CALM.getMonth() ? ' out' : '') + (key === todayKey ? ' today' : ''));
-    cell.append(el('div', 'dn', String(d.getDate())));
+    const flags = Object.entries(byDay[key] || {}).filter(([, js]) => js.length >= limit && js.length > 1);
+    const cell = el('div', 'cday' + (d.getMonth() !== CALM.getMonth() ? ' out' : '') + (key === todayKey ? ' today' : '') + (flags.length ? ' busy' : ''));
+    const dn = el('div', 'dn', String(d.getDate())); if (flags.length) { const w = el('span', 'wn', '⚠'); w.title = flags.map(([p, js]) => t('⚠ {p} has {n} jobs due this day', { p, n: js.length })).join('\n'); dn.append(w); } cell.append(dn);
+    cell.ondragover = e => { if (DRAG) { e.preventDefault(); cell.classList.add('over'); } };
+    cell.ondragleave = () => cell.classList.remove('over');
+    cell.ondrop = e => { e.preventDefault(); cell.classList.remove('over'); const id = Number(e.dataTransfer.getData('text/plain')) || DRAG; DRAG = 0; if (id) moveTo(id, key); };
     const open = CALX.has(key), shown = open ? jobs : jobs.slice(0, 3);
-    shown.forEach(o => cell.append(chip(o)));
+    shown.forEach(o => cell.append(chip(o, clashOf(o))));
     if (jobs.length > 3) { const m = el('button', 'cmore', open ? t('Show fewer') : t('+{n} more', { n: jobs.length - 3 })); m.type = 'button'; m.onclick = () => { open ? CALX.delete(key) : CALX.add(key); drawCal(); }; cell.append(m); }
     grid.append(cell);
   }
@@ -307,16 +371,17 @@ function drawCal() {
   const ag = el('div', 'cagenda'), last = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 0).getDate();
   for (let n = 1; n <= last; n++) {
     const d = new Date(CALM.getFullYear(), CALM.getMonth(), n), jobs = by[ymd(d)] || []; if (!jobs.length) continue;
-    ag.append(el('h4', '', cap(d.toLocaleDateString(I.loc, { weekday: 'long', month: 'short', day: 'numeric' }))), ...jobs.map(chip));
+    ag.append(el('h4', '', cap(d.toLocaleDateString(I.loc, { weekday: 'long', month: 'short', day: 'numeric' }))), ...jobs.map(o => chip(o, clashOf(o))));
   }
   if (!ag.children.length) ag.append(el('p', 'sub', t('Nothing is due this month.')));
   out.push(ag);
   const earlier = list.filter(o => o.due && o.due < first && days(o.due) < 0 && CALM >= new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  if (earlier.length) { const s = el('div', 'csec'); s.append(el('h4', '', t('Overdue, due before this month')), ...earlier.map(chip)); out.push(s); }
+  if (earlier.length) { const sc = el('div', 'csec'); sc.append(el('h4', '', t('Overdue, due before this month')), ...earlier.map(o => chip(o, clashOf(o)))); out.push(sc); }
   const none = list.filter(o => !o.due);
-  if (none.length) { const s = el('div', 'csec'); s.append(el('h4', '', t('No delivery date yet')), ...none.map(chip)); out.push(s); }
+  if (none.length) { const sc = el('div', 'csec'); sc.append(el('h4', '', t('No delivery date yet')), ...none.map(o => chip(o, 0))); out.push(sc); }
   const wrap = el('div', 'v-' + (CALV || 'auto')); wrap.append(...out); $('list').replaceChildren(wrap);
 }
+
 async function loadCatalog() {
   const my = loadCatalog.seq = (loadCatalog.seq || 0) + 1;
   try { const res = (await api('catalog?q=' + encodeURIComponent($('filter').value.trim()) + '&job=' + encodeURIComponent($('jobf').value.trim()))).orders; if (my !== loadCatalog.seq) return; CAT = res; if (!$('filter').value.trim() && !$('jobf').value.trim()) CATALL = res; if (VIEW === 'catalog') { fillJobs(); drawCatalog(); } $('net').style.display = 'none'; }
@@ -510,7 +575,7 @@ $('m_exgo').onclick = async () => {
 async function openSettings() {
   $('form').classList.remove('show');
   let g; try { g = await api('settings'); } catch (e) { toast(e.message, true); return; }
-  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays; $('s_emps').value = (g.employees || []).join('\n');
+  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays; $('s_lim').value = g.jobsPerDayLimit; $('s_clear').hidden = g.allowClear === false; $('s_emps').value = (g.employees || []).join('\n');
   const box = $('s_stages'); box.replaceChildren();
   g.stages.forEach((st, i) => {
     const last = i === g.stages.length - 1, r = el('div', 'srow');
@@ -535,7 +600,7 @@ $('settingsform').onsubmit = async e => {
   document.querySelectorAll('#s_stages .srow').forEach((r, i) => { stages.push(r.querySelector('input[type=text]').value); const c = r.querySelector('input[type=checkbox]'); if (c && c.checked) production.push(i); });
   BUSY = true; $('s_save').disabled = true;
   try {
-    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, employees: $('s_emps').value.split('\n'), stages, production });
+    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, jobsPerDayLimit: $('s_lim').value, employees: $('s_emps').value.split('\n'), stages, production });
     toast(t('Settings saved')); await load(); await openSettings();
   } catch (x) { $('s_err').textContent = x.message; }
   finally { BUSY = false; $('s_save').disabled = false; }
@@ -547,7 +612,7 @@ $('c_go').onclick = async () => {
   try {
     const r = await api('clear', 'POST', { confirm: 'CLEAR ALL', employees: $('c_emps').checked });
     $('c_word').value = ''; $('c_emps').checked = false; $('c_go').disabled = true; $('settingsform').classList.remove('show'); $('form').classList.remove('show');
-    toast(t('All data cleared ({n} jobs removed).', { n: r.jobs })); setView('active'); await load();
+    toast(t('All data cleared. Jobs removed: {n}', { n: r.jobs })); setView('active'); await load();
   } catch (x) { $('c_err').textContent = x.message; }
 };
 $('p_save').onclick = async () => {

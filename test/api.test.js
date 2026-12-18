@@ -456,3 +456,30 @@ test('clear all data: needs the PIN and the typed confirmation, empties everythi
   assert.equal((await call('/api/clear', { method: 'POST', body: { confirm: 'CLEAR ALL', employees: true } })).status, 200);
   assert.deepEqual((await json(await call('/api/settings'))).employees, []);
 });
+
+test('calendar scheduling: the per-person limit is a setting, and moving a job is a plain date change', async () => {
+  assert.equal((await json(await call('/api/settings'))).jobsPerDayLimit, 2);
+  assert.equal((await json(await call('/api/orders'))).jobsPerDayLimit, 2);
+  const put = b => call('/api/settings', { method: 'PUT', body: b });
+  assert.equal((await put({ jobsPerDayLimit: 3 })).status, 200);
+  assert.equal((await json(await call('/api/orders'))).jobsPerDayLimit, 3);
+  for (const bad of [0, 21, 'x', 1.5]) assert.equal((await put({ jobsPerDayLimit: bad })).status, 400);
+  assert.equal((await put({ jobsPerDayLimit: 2 })).status, 200);
+  const j = await json(await mk({ crew: 'Ana', due: '2030-02-01' }));
+  const r = await json(await call(`/api/orders/${j.id}`, { method: 'PATCH', body: { due: '2030-02-05' } }));
+  assert.equal(r.due, '2030-02-05'); assert.equal(r.crew, 'Ana');
+  assert.equal((await call(`/api/orders/${j.id}`, { method: 'PATCH', body: { due: 'tomorrow' } })).status, 400);
+  assert.equal((await put({ employees: ['A', 'a'] })).status, 400);
+  assert.match((await json(await put({ employees: ['Bo', 'bo'] }))).error, /listed twice: bo/);
+});
+
+test('clear all data also removes stray files, and can be switched off with ALLOW_CLEAR=0', async () => {
+  fs.mkdirSync(path.join(dir, 'files'), { recursive: true }); fs.writeFileSync(path.join(dir, 'files', 'stray-orphan.txt'), 'x');
+  assert.equal((await call('/api/clear', { method: 'POST', body: { confirm: 'CLEAR ALL' } })).status, 200);
+  assert.equal(fs.readdirSync(path.join(dir, 'files')).length, 0);
+  await stop(); await start({ ALLOW_CLEAR: '0' });
+  assert.equal((await json(await call('/api/settings'))).allowClear, false);
+  const r = await call('/api/clear', { method: 'POST', body: { confirm: 'CLEAR ALL' } });
+  assert.equal(r.status, 403);
+  await stop(); await start();
+});

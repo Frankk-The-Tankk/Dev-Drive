@@ -103,13 +103,16 @@
     'Add the employee names in Tools → Settings to fill this list.': 'Agrega los nombres de los empleados en Herramientas → Configuración para llenar esta lista.',
     'Employees': 'Empleados', 'Employee names': 'Nombres de los empleados',
     'One name per line. These names fill the “Assigned to” dropdown on every job and the Calendar filter. Removing a name here does not change jobs already assigned to that person.': 'Un nombre por línea. Estos nombres llenan la lista “Asignado a” de cada trabajo y el filtro del Calendario. Quitar un nombre aquí no cambia los trabajos que ya tiene asignados esa persona.',
-    '◀ Previous': '◀ Anterior', 'This month': 'Este mes', 'Next month ▶': 'Mes siguiente ▶', 'Show jobs assigned to': 'Mostrar trabajos asignados a', 'Everyone': 'Todos',
-    '{n} due this month': '{n} con entrega este mes', 'Click a job to open it.': 'Toca un trabajo para abrirlo.', 'Show fewer': 'Mostrar menos', '+{n} more': '+{n} más',
+    '◀ Previous': '◀ Mes anterior', 'This month': 'Este mes', 'Next month ▶': 'Mes siguiente ▶', 'Show jobs assigned to': 'Mostrar trabajos asignados a', 'Everyone': 'Todos',
+    '{n} due this month': '{n} con entrega este mes', 'Drag a job to another day to reschedule it, or click it to pick a date and a person.': 'Arrastra un trabajo a otro día para reprogramarlo, o tócalo para elegir fecha y persona.',
+    'Moved {x} to {d}': 'Se movió {x} a {d}', 'Delivery date': 'Fecha de entrega', 'Save schedule': 'Guardar programación', 'Open full job': 'Abrir trabajo completo', 'Nothing changed': 'No hubo cambios', 'Schedule saved': 'Programación guardada',
+    '⚠ {p} has {n} jobs due this day': '⚠ {p} tiene {n} trabajos con entrega este día', 'Workload this month': 'Carga de trabajo del mes', '{p} has {n} day(s) with {l} or more jobs due': '{p} tiene {n} día(s) con {l} o más trabajos con entrega', 'Needs a person · {n}': 'Falta asignar · {n}',
+    'Calendar: warn when one person has this many jobs due the same day': 'Calendario: avisar cuando una persona tenga tantos trabajos con entrega el mismo día', 'Show fewer': 'Mostrar menos', '+{n} more': '+{n} más',
     'List view': 'Vista de lista', 'Month view': 'Vista de mes', 'Nothing is due this month.': 'No hay entregas este mes.', 'Overdue, due before this month': 'Atrasados, con entrega antes de este mes', 'No delivery date yet': 'Aún sin fecha de entrega',
 
-    'Clear all data': 'Borrar todos los datos', 'Type CLEAR ALL to confirm': 'Escribe CLEAR ALL para confirmar', 'Also clear the employee list': 'Borrar también la lista de empleados',
+    'Clear all data': 'Borrar todos los datos', 'Type CLEAR ALL to confirm': 'Escribe CLEAR ALL (en inglés y en mayúsculas) para confirmar', 'Also clear the employee list': 'Borrar también la lista de empleados',
     'Deletes every job, its material list and its uploaded files so you can start from an empty board, for example to test with your own work. Settings, stage names and the PIN are kept. A copy of the database is saved on the server first, but uploaded files are removed for good. This cannot be undone from this page.': 'Elimina todos los trabajos, sus listas de material y sus archivos subidos para que empieces con un tablero vacío, por ejemplo para probar con tu propio trabajo. Se conservan la configuración, los nombres de las etapas y el PIN. Primero se guarda una copia de la base de datos en el servidor, pero los archivos subidos se eliminan para siempre. No se puede deshacer desde esta página.',
-    'Delete ALL jobs, materials and files? This cannot be undone.': '¿Eliminar TODOS los trabajos, materiales y archivos? No se puede deshacer.', 'All data cleared ({n} jobs removed).': 'Se borraron todos los datos ({n} trabajos eliminados).',
+    'Delete ALL jobs, materials and files? This cannot be undone.': '¿Eliminar TODOS los trabajos, materiales y archivos? No se puede deshacer.', 'All data cleared. Jobs removed: {n}': 'Se borraron todos los datos. Trabajos eliminados: {n}',
 
     // ---- QR labels ----
     'Nothing to print': 'No hay nada que imprimir', 'Qty {q}': 'Cant. {q}', ' · Due {d}': ' · Entrega {d}', 'Scan to update': 'Escanea para actualizar',
@@ -154,7 +157,7 @@
     'Another build sheet is being read. Try again in a minute.': 'Se está leyendo otra hoja de construcción. Inténtalo de nuevo en un minuto.',
     'Automatic material lists are not set up on this server. Ask IT to set ANTHROPIC_API_KEY, or type the list in.': 'Las listas de material automáticas no están configuradas en este servidor. Pide a TI que configure ANTHROPIC_API_KEY, o escribe la lista a mano.',
     'The build sheet could not be read. Type the list in instead.': 'No se pudo leer la hoja de construcción. Escribe la lista a mano.',
-    'Type CLEAR ALL to confirm': 'Escribe CLEAR ALL para confirmar',
+    'Type CLEAR ALL to confirm': 'Escribe CLEAR ALL (en inglés y en mayúsculas) para confirmar', 'Clearing all data is switched off on this server (ALLOW_CLEAR=0)': 'Borrar todos los datos está desactivado en este servidor (ALLOW_CLEAR=0)',
     'Employees must be a list of names': 'Los empleados deben ser una lista de nombres', 'There can be at most 200 employees': 'Puede haber como máximo 200 empleados',
     'An employee name must be 60 characters or fewer': 'Un nombre de empleado debe tener 60 caracteres o menos', 'Employee names must be different from each other': 'Los nombres de los empleados deben ser distintos entre sí',
     'Request body must be a JSON object': 'El cuerpo de la solicitud debe ser un objeto JSON',
@@ -170,6 +173,7 @@
     [/^Work order number (.+) is already used by another order$/, (m, w) => `El número de orden de trabajo ${w} ya lo usa otra orden`],
     [/^There must be exactly (\d+) stages \(adding or removing stages is done by IT\)$/, (m, n) => `Debe haber exactamente ${n} etapas (agregar o quitar etapas lo hace TI)`],
     [/^File too large \(max (\d+) MB\)$/, (m, n) => `Archivo demasiado grande (máx. ${n} MB)`],
+    [/^Employee name listed twice: (.+)$/, (m, n) => `Nombre de empleado repetido: ${n}`],
     [/^Error (\d+)$/, (m, n) => `Error ${n}`],
     [/^This job is marked as not needing NETA testing, so it can't be put in (.+)\. Tick "Requires NETA testing" first\.$/, (m, s) => `Este trabajo está marcado como sin pruebas NETA, así que no se puede poner en ${I.stage(s)}. Primero marca “Requiere pruebas NETA”.`],
     [/^This job requires NETA testing\. Tick "NETA testing complete" before it moves past (.+); to change NETA on a job already past it, move it back first\.$/, (m, s) => `Este trabajo requiere pruebas NETA. Marca “Pruebas NETA completas” antes de pasar de ${I.stage(s)}. Para cambiar NETA en un trabajo que ya pasó esa etapa, primero devuélvelo.`],
@@ -179,7 +183,7 @@
   const LABEL_ES = { 'Project manager': 'Gerente de proyecto', 'Job number': 'Número de trabajo', 'Work order': 'Orden de trabajo', 'Crew': 'Cuadrilla', 'Assembly': 'Ensamble', 'Jobsite': 'Obra',
     'Next step': 'Siguiente paso', 'Notes': 'Notas', 'Quantity': 'Cantidad', 'Quantity complete': 'Cantidad terminada', 'Budget hours': 'Horas presupuestadas', 'Actual hours': 'Horas reales',
     'Delivery date': 'Fecha de entrega', 'Stage': 'Etapa', 'On hold': 'En espera', 'NETA testing': 'Pruebas NETA', 'NETA complete': 'Pruebas NETA completas', 'Priority': 'Prioridad',
-    'Seconds per page': 'Segundos por página', '"Due soon" days': 'Días de aviso de entrega' };
+    'Seconds per page': 'Segundos por página', 'Jobs per person per day': 'Trabajos por persona al día', '"Due soon" days': 'Días de aviso de entrega' };
 
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const fill = (s, v) => v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)) : s;
@@ -223,5 +227,5 @@
       for (const e of document.querySelectorAll('[' + a + ']')) { const v = e.getAttribute(a); if (v && has(ES, v)) e.setAttribute(a, ES[v]); }
     if (has(ES, document.title)) document.title = ES[document.title];
   };
-  I.button = function (b) { b.textContent = lang === 'es' ? 'English' : 'Español'; b.title = lang === 'es' ? 'Switch to English' : 'Cambiar a español'; b.setAttribute('aria-label', b.title); b.onclick = I.toggle; };
+  I.button = function (b) { b.textContent = lang === 'es' ? 'English' : 'Español'; b.title = lang === 'es' ? 'Cambiar a inglés' : 'Cambiar a español'; b.setAttribute('aria-label', b.title); b.onclick = I.toggle; };
 })();

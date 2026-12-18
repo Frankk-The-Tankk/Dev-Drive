@@ -23,6 +23,7 @@ const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 const BOARD_KEY = process.env.BOARD_KEY || '';
 const BOARD_NAME = process.env.BOARD_NAME || 'Andrew Electric';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // behind a reverse proxy: use X-Forwarded-For for client IPs
+const ALLOW_CLEAR = process.env.ALLOW_CLEAR !== '0';                // IT can switch the "Clear all data" button off on a live shop with ALLOW_CLEAR=0
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';           // optional: lets the app read material lists out of build-sheet PDFs
 const ANTHROPIC_URL = (process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
 const EXTRACT_MODEL = process.env.EXTRACT_MODEL || 'claude-sonnet-5-5';
@@ -73,6 +74,7 @@ const SET = {
   name: getSet('name') || BOARD_NAME,
   dueSoonDays: getSet('dueSoonDays') ?? 2,
   pageSeconds: getSet('pageSeconds') ?? 10,
+  jobsPerDayLimit: getSet('jobsPerDayLimit') ?? 2,   // the Calendar warns when one person has this many jobs due on the same day
   employees: Array.isArray(getSet('employees')) ? getSet('employees') : [],   // the names offered in each job's "Assigned to" dropdown
   production: getSet('production') || ['Kitting', 'Assembly', 'Labeling'].map(n => STAGES.indexOf(n)).filter(i => i >= 0),
 };
@@ -324,11 +326,12 @@ function clearAll(withEmployees) {
     n = db.prepare('DELETE FROM orders').run().changes;
     db.exec('COMMIT');
   } catch (e) { try { db.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
-  stored.forEach(f => fs.rmSync(path.join(FILES_DIR, f), { force: true }));
+  let left = 0;   // wipe the whole folder, including files no job pointed at any more
+  for (const n of fs.existsSync(FILES_DIR) ? fs.readdirSync(FILES_DIR) : []) { try { fs.rmSync(path.join(FILES_DIR, n), { recursive: true, force: true }); } catch (e) { left++; log('warn', `clear: could not remove ${n}: ${e.message}`); } }
   if (withEmployees) { SET.employees = []; putSet('employees', []); }
   log('warn', `ALL DATA CLEARED from the Settings screen: ${n} jobs, ${stored.length} files${withEmployees ? ', employee list' : ''}; database copy saved as ${path.basename(snap)}`);
   broadcast();
-  return { jobs: n, files: stored.length, copy: path.basename(snap) };
+  return { jobs: n, files: stored.length, copy: path.basename(snap), filesLeft: left };
 }
 function backup(startup) {
   try {
@@ -435,6 +438,7 @@ function cleanMaterial(m) {
   return { name, qty };
 }
 function addMaterials(orderId, items) {
+  needOrder(orderId);   // the request body is read first, so check again that the job still exists
   if (!Array.isArray(items) || !items.length || items.length > 300) throw bad('Send 1 to 300 materials at a time');
   const have = db.prepare('SELECT COUNT(*) n FROM materials WHERE order_id=?').get(orderId).n;
   if (have + items.length > 1000) throw bad('A job can have at most 1000 materials');
@@ -509,7 +513,7 @@ function lastBackup() {
   catch { return null; }
 }
 function settingsView() {
-  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, employees: SET.employees.slice(),
+  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, employees: SET.employees.slice(), jobsPerDayLimit: SET.jobsPerDayLimit, allowClear: ALLOW_CLEAR,
     info: { orders: db.prepare('SELECT COUNT(*) n FROM orders').get().n, lastBackup: lastBackup(), screens: clients.size, boardKeySet: !!BOARD_KEY, pinChangedHere: !!PIN_HASH, production: PROD, now: now(), extract: !!ANTHROPIC_KEY, files: db.prepare('SELECT COUNT(*) n FROM files').get().n, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null } };
 }
 function intIn(v, lo, hi, label) {
@@ -523,12 +527,13 @@ function applySettings(body) {
   if (body.name !== undefined) { const v = typeof body.name === 'string' ? body.name.trim() : ''; if (!v || v.length > 60) throw bad('Board name must be 1 to 60 characters'); next.name = v; }
   if (body.dueSoonDays !== undefined) next.dueSoonDays = intIn(body.dueSoonDays, 0, 14, '"Due soon" days');
   if (body.pageSeconds !== undefined) next.pageSeconds = intIn(body.pageSeconds, 3, 120, 'Seconds per page');
+  if (body.jobsPerDayLimit !== undefined) next.jobsPerDayLimit = intIn(body.jobsPerDayLimit, 1, 20, 'Jobs per person per day');
   if (body.employees !== undefined) {
     if (!Array.isArray(body.employees)) throw bad('Employees must be a list of names');
     const names = body.employees.map(x => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '')).filter(Boolean);
     if (names.length > 200) throw bad('There can be at most 200 employees');
     if (names.some(x => x.length > 60)) throw bad('An employee name must be 60 characters or fewer');
-    if (new Set(names.map(x => x.toLowerCase())).size !== names.length) throw bad('Employee names must be different from each other');
+    const seen = new Set(); for (const x of names) { const k = x.toLowerCase(); if (seen.has(k)) throw bad(`Employee name listed twice: ${x}`); seen.add(k); }
     next.employees = names;
   }
   if (body.stages !== undefined) {
@@ -564,7 +569,7 @@ function applySettings(body) {
     }
   }
   if (next.stages && !next.production) putSet('production', SET.production);
-  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'production', 'employees']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
+  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'production', 'employees', 'jobsPerDayLimit']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
   broadcast();
 }
 
@@ -626,6 +631,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/settings' && req.method === 'PUT') { applySettings(await readBody(req)); return send(res, 200, settingsView()); }
       if (p === '/api/clear' && req.method === 'POST') {
         const b = await readBody(req);
+        if (!ALLOW_CLEAR) throw new HttpError(403, 'Clearing all data is switched off on this server (ALLOW_CLEAR=0)');
         if (!b || b.confirm !== 'CLEAR ALL') throw bad('Type CLEAR ALL to confirm');
         return send(res, 200, clearAll(b.employees === true));
       }
@@ -638,7 +644,7 @@ const server = http.createServer(async (req, res) => {
         log('info', `admin PIN changed from ${clientIp(req)}`);
         return send(res, 200, { ok: true });
       }
-      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.active(), employees: SET.employees, boardKey: BOARD_KEY, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null, extract: !!ANTHROPIC_KEY });
+      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.active(), employees: SET.employees, jobsPerDayLimit: SET.jobsPerDayLimit, boardKey: BOARD_KEY, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null, extract: !!ANTHROPIC_KEY });
       if (p === '/api/catalog' && req.method === 'GET') {
         const lim = Math.min(Math.max(parseInt(url.searchParams.get('limit'), 10) || 100, 1), 500);
         return send(res, 200, { orders: q.catalog(url.searchParams.get('q') || '', lim, url.searchParams.get('job') || '') });
