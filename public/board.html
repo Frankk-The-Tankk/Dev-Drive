@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Production Board</title>
+<style>
+:root{--bg:#021a2f;--panel:#062a48;--line:#0d3f66;--card:#0b3558;--text:#f4f8fc;--mute:#9db8d0;
+ --accent:#0084d5; /* Andrew Electric blue (Pantone 2173C); navy is #003057 */
+ --ok:#2ecc71;--prod:#22d3ee;--warn:#f5a623;--bad:#ff4d4f;--hold:#b79cff;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;padding:1.2vw;gap:.9vw}
+header{display:flex;align-items:center;gap:1.2vw;min-width:0}
+.title{min-width:0;flex:1 1 auto}
+.logo{flex:none;height:4.6vw;width:auto;background:#fff;border-radius:.6vw;padding:.25vw .4vw}
+h1{margin:0;font-family:'Big Caslon','Libre Caslon Text',Baskerville,'Palatino Linotype',Georgia,serif;font-size:2.1vw;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+h1+small{display:block;font-size:.95vw;color:var(--mute);letter-spacing:.15em;text-transform:uppercase;white-space:nowrap}
+.live{flex:none;font-size:1.1vw;padding:.3vw .9vw;border-radius:99px;background:#0d3a33;color:var(--ok)}
+.live.off{background:#3a1d1d;color:var(--bad)}
+.live.slow{background:#3a2f12;color:var(--warn)}
+.live::before{content:"● "}
+.stats{flex:none;display:flex;gap:.8vw}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;padding:.4vw .8vw;text-align:center;min-width:7.2vw}
+.stat b{display:block;font-size:2.8vw;line-height:1.1}
+.stat span{font-size:.9vw;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.stat.bad b{color:var(--bad)}.stat.hold b{color:var(--hold)}.stat.ok b{color:var(--ok)}.stat.prod b{color:var(--prod)}
+#lang{flex:none;font:inherit;font-size:1.05vw;padding:.3vw .9vw;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--mute);cursor:pointer;opacity:.7}
+#lang:hover,#lang:focus{opacity:1}
+#clock{flex:none;font-size:1.3vw;color:var(--mute);text-align:right;min-width:7vw}
+#banner{display:none;background:var(--bad);color:#fff;font-weight:800;font-size:1.6vw;text-align:center;padding:.5vw;border-radius:.6vw}
+main{flex:1;display:grid;gap:.6vw;min-height:0}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:.8vw;display:flex;flex-direction:column;min-width:0;min-height:0}
+.col h2{margin:0;padding:.6vw .6vw;font-size:.84vw;text-transform:uppercase;letter-spacing:.02em;border-bottom:3px solid var(--accent);display:flex;justify-content:space-between;gap:.4vw;height:3.9vw;flex:none;align-items:center}   /* every title block is the same height, whether the name takes one line or two, so all the cards start level */
+.col h2>span{min-width:0;line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.col h2 em{font-style:normal;color:var(--mute);font-weight:800;font-size:1.2vw;flex:none;margin-left:auto}
+.cards{padding:.45vw;display:flex;flex-direction:column;gap:.45vw;overflow:hidden;flex:1;min-height:0;position:relative}
+.card{max-height:100%;overflow:hidden;background:var(--card);border-left:.4vw solid var(--ok);border-radius:.5vw;padding:.55vw .7vw;overflow-wrap:anywhere;flex:none}
+.card.prod{border-color:var(--prod)}.card.warn{border-color:var(--warn)}.card.bad{border-color:var(--bad)}.card.hold{border-color:var(--hold)}.card.done{border-color:var(--mute);opacity:.75}
+.top{font-size:1.7vw;font-weight:800;line-height:1.1;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.sub{display:flex;gap:.4vw;align-items:center;flex-wrap:wrap;min-height:1.3vw}
+.tag{flex:none;font-size:.9vw;border:1px solid;border-radius:.3vw;padding:0 .3vw;font-weight:800;white-space:nowrap;align-self:center}
+.tag.rush{color:var(--bad)}.tag.late{color:#fff;background:var(--bad);border-color:var(--bad)}
+.wo{font-size:1vw;color:var(--mute);font-weight:600;margin-right:auto;min-width:0;overflow-wrap:anywhere}
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.item{font-size:1.25vw;margin:.15vw 0;line-height:1.15;-webkit-line-clamp:2}
+.bar{height:.6vw;background:#03182b;border-radius:9px;margin:.25vw 0;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.row{max-height:2.6em;overflow:hidden;display:flex;justify-content:space-between;gap:.5vw;font-size:1.1vw;color:#c3d6e8;line-height:1.25;overflow-wrap:anywhere}
+.row .q,.row.q{font-size:1.1vw;font-weight:800;color:var(--text);white-space:nowrap}
+.row.over{color:var(--bad);font-weight:800}
+.row.mat{color:var(--warn);font-weight:800}.row.mat.got{color:var(--ok)}
+.tag.neta{color:var(--prod)}.tag.neta.ok{color:var(--ok)}
+.next{font-size:1.1vw;color:#e8edf4;margin-top:.15vw;line-height:1.2;-webkit-line-clamp:2}
+.pager{flex:none;color:var(--mute);text-align:center;font-size:1vw;padding:.15vw 0;font-weight:700}
+.empty{color:var(--mute);text-align:center;font-size:1vw;padding-top:1vw;opacity:.6}
+.legend{display:flex;gap:1.6vw;font-size:1.05vw;color:var(--mute);flex-wrap:wrap}
+.legend span:empty::before,#shipped7::before{display:none}
+.legend span::before{content:"";display:inline-block;width:.9vw;height:.9vw;border-radius:2px;margin-right:.4vw;background:var(--c);vertical-align:middle}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(2,26,47,.96);font-size:2.4vw;text-align:center;padding:5vw;z-index:9}
+</style></head><body>
+<header>
+  <img class="logo" src="/logo-mark.png" alt="">
+  <div class="title"><h1 id="name">Production Board</h1><small>Production dashboard</small></div>
+  <div class="live off" id="live">Connecting</div>
+  <button id="lang" type="button"></button>
+  <div class="stats" id="stats"></div>
+  <div id="clock"></div>
+</header>
+<div id="banner"></div>
+<main id="cols"></main>
+<div class="legend">
+  <span style="--c:var(--ok)">On schedule</span><span style="--c:var(--prod)">In production</span><span style="--c:var(--warn)" id="legend-soon">Due within 2 days</span>
+  <span style="--c:var(--bad)">Overdue</span><span style="--c:var(--hold)">On hold / awaiting material</span><span id="shipped7" style="margin-left:auto"></span>
+</div>
+<div id="msg"></div>
+<script src="/i18n.js"></script>
+<script>
+const P = new URLSearchParams(location.search), KEY = P.get('key') || '';
+const qs = KEY ? '?key=' + encodeURIComponent(KEY) : '';
+let PRODUCTION = ['Kitting', 'Assembly', 'Labeling'];     // stages shown cyan (in production) when on schedule; the server sends the real list
+let DUE_SOON = 2;                                       // days before the due date a card turns amber
+const PAGE_OVERRIDE = +P.get('page') || 0;              // ?page=15 on the TV address overrides the saved setting
+let PAGE_S = 10;                                        // seconds each page of a long column is shown
+const $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+
+function days(due) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due || '')) return null;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const d = new Date(due + 'T00:00:00');
+  return isNaN(d) ? null : Math.round((d - t) / 864e5);
+}
+function fmtDue(due) {
+  const d = new Date(due + 'T00:00:00');
+  const o = { weekday: 'short', month: 'numeric', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = '2-digit';
+  return d.toLocaleDateString(I.loc, o);
+}
+function status(o) {
+  const d = days(o.due);
+  if (o.hold) return 'hold';
+  if (d !== null && d < 0) return 'bad';
+  if (d !== null && d <= DUE_SOON) return 'warn';
+  return PRODUCTION.includes(o.stage) ? 'prod' : '';
+}
+
+let DATA = null, lastOk = 0, tick = 0, pagers = [];
+
+function card(o, known) {
+  const st = status(o), d = days(o.due), shipped = false;
+  const c = el('div', 'card ' + st);
+  c.append(el('div', 'top', o.job));
+  const sub = el('div', 'sub');
+  sub.append(el('span', 'wo', o.wo || ''));
+  if (!shipped && d !== null && d < 0) sub.append(el('span', 'tag late', t('OVERDUE {n}d', { n: -d })));
+  if (o.priority) sub.append(el('span', 'tag rush', t('RUSH')));
+  if (o.neta) sub.append(o.neta_done ? el('span', 'tag neta ok', 'NETA ✓') : el('span', 'tag neta', 'NETA'));
+  c.append(sub);
+  c.append(el('div', 'item clamp', o.item));
+  if (!shipped && o.qty > 0) {
+    const pct = Math.min(100, Math.round(100 * o.qty_done / o.qty));
+    const b = el('div', 'bar'), i = el('i'); i.style.width = pct + '%'; b.append(i); c.append(b);
+    const r = el('div', 'row'); r.append(el('span', 'q', `${o.qty_done} / ${o.qty}`), el('span', 'q', pct + '%')); c.append(r);
+  } else if (shipped) {
+    c.append(el('div', 'row q', `${o.qty}`));
+  }
+  if (!shipped && o.budget_hours > 0) {
+    const over = o.actual_hours > o.budget_hours;
+    c.append(el('div', 'row' + (over ? ' over' : ''), t('{a} / {b} h', { a: +o.actual_hours.toFixed(1), b: +o.budget_hours.toFixed(1) }) + (over ? t(' · OVER') : '')));
+  }
+  if (o.mat_total > 0 && known.indexOf(o.stage) >= 0 && known.indexOf(o.stage) <= 3) {   // material still being collected: show how much has arrived
+    const all = o.mat_got >= o.mat_total;
+    c.append(el('div', 'row mat' + (all ? ' got' : ''), t(all ? '✓ Material {a}/{b}' : '▢ Material {a}/{b}', { a: o.mat_got, b: o.mat_total })));
+  }
+  if (o.crew) c.append(el('div', 'row', o.crew));
+  if (d !== null && !shipped) c.append(el('div', 'row' + (d < 0 ? ' over' : ''), d === 0 ? t('Due TODAY') : t('Due {d}', { d: fmtDue(o.due) })));
+  if (o.hold) c.append(el('div', 'next clamp', t('⏸ ON HOLD') + (o.next_step ? ' — ' + o.next_step : '')));
+  else if (o.next_step && !shipped) c.append(el('div', 'next clamp', t('Next: {t}', { t: o.next_step })));
+  return c;
+}
+
+function render() {
+  if (!DATA) return;
+  PRODUCTION = DATA.production || PRODUCTION; DUE_SOON = DATA.dueSoonDays ?? 2; PAGE_S = DATA.pageSeconds || 10;
+  $('legend-soon').textContent = DUE_SOON === 0 ? t('Due today') : t(DUE_SOON === 1 ? 'Due within {n} day' : 'Due within {n} days', { n: DUE_SOON });
+  const all = DATA.stages, last = all[all.length - 1];       // the last stage ("Shipped") is not part of the live workflow: shipped jobs are catalogued
+  const orders = DATA.orders.filter(o => o.stage !== last);
+  const neta = DATA.netaStage, anyNeta = orders.some(o => o.neta || o.stage === neta);
+  const known = all.slice(0, -1).filter(n => n !== neta || anyNeta);   // the optional NETA Testing column only appears while a job needs NETA
+  const stray = orders.filter(o => !known.includes(o.stage));
+  const UNK = '⚠ Unknown stage', stages = stray.length ? known.concat(UNK) : known;
+  const stageOf = o => known.includes(o.stage) ? o.stage : UNK;
+  $('name').textContent = DATA.name || t('Production Board');
+  document.title = DATA.name ? DATA.name + (I.lang === 'es' ? ' – Tablero' : ' Board') : t('Production Board');
+  const active = orders;
+  $('shipped7').textContent = DATA.shipped7d > 0 ? t('Shipped to site in the last 7 days: {n}', { n: DATA.shipped7d }) : '';
+  const prodN = active.filter(o => PRODUCTION.includes(o.stage)).length;
+  const ready = active.filter(o => o.stage === all[all.length - 2]).length;
+  const behind = active.filter(o => { const d = days(o.due); return d !== null && d < 0; }).length;  // held jobs count too
+  const hold = active.filter(o => o.hold).length;
+  const S = [[t('Active'), active.length, ''], [t('In production'), prodN, 'prod'], [t('Ready to ship'), ready, 'ok'], [t('Overdue'), behind, behind ? 'bad' : ''], [t('On hold'), hold, hold ? 'hold' : '']];
+  $('stats').replaceChildren(...S.map(([l, n, c]) => { const d = el('div', 'stat ' + c); d.append(el('b', '', n), el('span', '', l)); return d; }));
+
+  const main = $('cols'); main.style.gridTemplateColumns = `repeat(${stages.length},minmax(0,1fr))`;
+  const cols = stages.map(st => {
+    const list = orders.filter(o => stageOf(o) === st);
+    const col = el('section', 'col'), h = el('h2'); h.append(el('span', '', I.stage(st)), el('em', '', list.length)); col.append(h);
+    const box = el('div', 'cards'); col.append(box);
+    return { st, list, col, box };
+  });
+  main.replaceChildren(...cols.map(c => c.col));   // attach first so we can measure
+  pagers = cols.map(({ list, box }) => {
+    if (!list.length) { box.append(el('div', 'empty', '—')); return null; }
+    const cards = list.map(o => card(o, known));
+    cards.forEach(c => box.append(c));
+    const pager = el('div', 'pager'); box.append(pager);
+    // Greedy-pack cards into pages that fit the column height; leave room for the pager line.
+    const gap = parseFloat(getComputedStyle(box).rowGap) || 0;
+    const reserve = (pager.offsetHeight || 22) + gap + 2;
+    const avail = box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) * 2 - reserve;
+    const pages = []; let cur = [], used = 0;
+    cards.forEach(c => {
+      const h = c.offsetHeight + gap;
+      if (cur.length && used + h > avail) { pages.push(cur); cur = []; used = 0; }
+      cur.push(c); used += h;
+    });
+    pages.push(cur);
+    return { pages, pager, total: list.length };
+  });
+  showPages();
+}
+
+function showPages() {
+  pagers.forEach(p => {
+    if (!p) return;
+    const idx = tick % p.pages.length;
+    p.pages.forEach((pg, i) => pg.forEach(c => c.style.display = i === idx ? '' : 'none'));
+    p.pager.style.display = p.pages.length > 1 ? '' : 'none';
+    p.pager.textContent = t('page {i}/{n} · {t} jobs', { i: idx + 1, n: p.pages.length, t: p.total });
+  });
+}
+
+let pollOk = false;
+function setLive(on) { if (on !== undefined) pollOk = on; updateLive(); }
+function updateLive() {   // "Live" only when the instant-update stream is really open; polling alone is flagged as delayed
+  const l = $('live'), sse = es && es.readyState === 1;
+  l.textContent = t(pollOk ? (sse ? 'Live' : 'Updates delayed') : 'Reconnecting');
+  l.className = 'live' + (pollOk && sse ? '' : pollOk ? ' slow' : ' off');
+}
+function msg(t) { const m = $('msg'); m.style.display = t ? 'flex' : 'none'; m.textContent = t || ''; }
+
+async function load() {
+  try {
+    const r = await fetch('/api/board' + qs, { cache: 'no-store' });
+    if (r.status === 401) { msg(t('This board needs its access key.\nCheck the address on this TV includes ?key=…')); setLive(false); return; }
+    if (!r.ok) throw new Error(r.status);
+    DATA = await r.json(); lastOk = Date.now(); msg(''); setLive(true); render();
+  } catch { setLive(false); }
+}
+
+let es, backoff = 1000;
+function connect() {
+  try { es && es.close(); } catch {}
+  es = new EventSource('/api/stream' + qs);
+  es.onopen = () => { backoff = 1000; updateLive(); load(); };
+  es.onmessage = load;
+  es.onerror = () => {
+    updateLive(); load();   // check right away whether the server is really gone
+    if (es.readyState === 2) { es.close(); setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000); }  // server answered with an error: retry ourselves
+  };
+}
+
+function tickClock() {
+  $('clock').textContent = new Date().toLocaleString(I.loc, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const stale = lastOk && Date.now() - lastOk > 90000;
+  const b = $('banner'), was = b.style.display === 'block';
+  b.style.display = stale ? 'block' : 'none';
+  if (was !== !!stale) requestAnimationFrame(render);   // column heights changed: re-pack the pages
+  if (stale) b.textContent = t('⚠ NO CONNECTION TO SERVER — THIS SCREEN MAY BE OUT OF DATE (last update {t})', { t: new Date(lastOk).toLocaleTimeString(I.loc, { hour: 'numeric', minute: '2-digit' }) });
+}
+function tryReload() {   // only reload if the server can actually serve the page, otherwise we'd strand the TV on an error page
+  fetch('/healthz', { cache: 'no-store' }).then(r => r.ok ? location.reload() : Promise.reject()).catch(() => setTimeout(tryReload, 300000));
+}
+
+setInterval(load, 30000);                         // safety net if the live stream drops
+setInterval(tickClock, 1000);
+setTimeout(function rotate() { tick++; showPages(); setTimeout(rotate, (PAGE_OVERRIDE || PAGE_S) * 1000); }, (PAGE_OVERRIDE || PAGE_S) * 1000);
+setInterval(updateLive, 5000);
+setInterval(tryReload, 6 * 3600e3);               // pick up new versions, recover from any leaks
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 250); });
+I.button($('lang')); I.apply();
+tickClock(); load(); connect();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => requestAnimationFrame(render));   // re-pack once real font metrics are known
+</script></body></html>
