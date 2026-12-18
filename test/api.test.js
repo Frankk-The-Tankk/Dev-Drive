@@ -411,3 +411,48 @@ test('catalog: shipped jobs leave the board and the active list, stay searchable
   const back = await json(await call(`/api/orders/${o.id}`, { method: 'PATCH', body: { stage: 'Ready to Ship' } }));
   assert.equal(back.shipped_at, null, 'a mistaken ship can be undone');
 });
+
+test('employees: saved in Settings, offered to the update page, validated, kept when a name is removed', async () => {
+  const g0 = await json(await call('/api/settings'));
+  assert.deepEqual(g0.employees, []);
+  const put = b => call('/api/settings', { method: 'PUT', body: b });
+  assert.equal((await put({ employees: ['  Ana   Ruiz ', 'Bo Chen', '', 'Cy Diaz'] })).status, 200);
+  const g = await json(await call('/api/settings'));
+  assert.deepEqual(g.employees, ['Ana Ruiz', 'Bo Chen', 'Cy Diaz']);   // trimmed, blanks dropped
+  assert.deepEqual((await json(await call('/api/orders'))).employees, g.employees);
+  assert.equal((await put({ employees: ['Ana', 'ana'] })).status, 400);   // duplicates (any case)
+  assert.equal((await put({ employees: 'Ana' })).status, 400);
+  assert.equal((await put({ employees: ['x'.repeat(61)] })).status, 400);
+  assert.equal((await put({ employees: Array.from({ length: 201 }, (_, i) => 'E' + i) })).status, 400);
+  const n = await json(await mk({ crew: 'Bo Chen' }));
+  assert.equal(n.crew, 'Bo Chen');
+  assert.equal((await put({ employees: ['Ana Ruiz'] })).status, 200);   // Bo is removed from the list...
+  assert.equal((await json(await call('/api/orders'))).orders.find(o => o.id === n.id).crew, 'Bo Chen');   // ...but the job keeps the name
+  assert.equal((await call(`/api/orders/${n.id}`, { method: 'PATCH', body: { crew: 'Ana Ruiz' } })).status, 200);
+  assert.equal((await call('/api/settings', { method: 'PUT', body: { employees: [] }, pin: null })).status, 401);   // PIN required
+  assert.equal((await put({ employees: [] })).status, 200);
+  const board = await json(await call('/api/board', { pin: null }));
+  assert.equal(JSON.stringify(board).includes('Ana Ruiz'), true);   // crew is on the TV as before...
+  assert.equal('employees' in board, false);                        // ...but the roster itself is not
+});
+
+test('clear all data: needs the PIN and the typed confirmation, empties everything, keeps settings, saves a copy', async () => {
+  const a = await json(await mk({ item: 'To be cleared' }));
+  await call(`/api/orders/${a.id}/materials`, { method: 'POST', body: { items: [{ name: 'Conduit', qty: '4' }] } });
+  assert.equal((await call('/api/settings', { method: 'PUT', body: { employees: ['Ana Ruiz'], name: 'Keep Me' } })).status, 200);
+  assert.equal((await call('/api/clear', { method: 'POST', body: { confirm: 'CLEAR ALL' }, pin: null })).status, 401);
+  assert.equal((await call('/api/clear', { method: 'POST', body: {} })).status, 400);
+  assert.equal((await call('/api/clear', { method: 'POST', body: { confirm: 'clear all' } })).status, 400);
+  assert.equal((await json(await call('/api/orders'))).orders.length > 0, true);   // nothing was touched by the refusals
+  const r = await json(await call('/api/clear', { method: 'POST', body: { confirm: 'CLEAR ALL' } }));
+  assert.ok(r.jobs >= 1); assert.match(r.copy, /^before-clear-.*\.db$/);
+  assert.ok(fs.existsSync(path.join(dir, 'backups', r.copy)));
+  assert.equal((await json(await call('/api/orders'))).orders.length, 0);
+  assert.equal((await json(await call('/api/catalog'))).orders.length, 0);
+  assert.equal((await json(await call('/api/board', { pin: null }))).orders.length, 0);
+  const s = await json(await call('/api/settings'));
+  assert.equal(s.name, 'Keep Me'); assert.deepEqual(s.employees, ['Ana Ruiz']);   // settings and the employee list survive
+  const n = await json(await mk({ item: 'Fresh start' })); assert.ok(n.id);        // and new jobs work
+  assert.equal((await call('/api/clear', { method: 'POST', body: { confirm: 'CLEAR ALL', employees: true } })).status, 200);
+  assert.deepEqual((await json(await call('/api/settings'))).employees, []);
+});

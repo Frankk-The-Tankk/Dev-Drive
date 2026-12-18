@@ -73,6 +73,7 @@ const SET = {
   name: getSet('name') || BOARD_NAME,
   dueSoonDays: getSet('dueSoonDays') ?? 2,
   pageSeconds: getSet('pageSeconds') ?? 10,
+  employees: Array.isArray(getSet('employees')) ? getSet('employees') : [],   // the names offered in each job's "Assigned to" dropdown
   production: getSet('production') || ['Kitting', 'Assembly', 'Labeling'].map(n => STAGES.indexOf(n)).filter(i => i >= 0),
 };
 let PIN_HASH = getSet('pin_hash') || null;
@@ -309,6 +310,26 @@ function remove(id) {
 
 // ---- Backups: hourly refresh of today's copy; newest 14 days kept ----------
 function localDate() { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; }
+// Empties the shop: every job, its materials and its uploaded files. Settings (name, stages, PIN) stay; the employee list stays unless asked.
+// A copy of the database is saved first (backups/before-clear-*.db), but uploaded files are deleted from the disk for good.
+function clearAll(withEmployees) {
+  const dir = path.join(DATA_DIR, 'backups'); fs.mkdirSync(dir, { recursive: true });
+  const snap = path.join(dir, `before-clear-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  db.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`);
+  const stored = db.prepare('SELECT stored FROM files').all().map(f => f.stored);
+  db.exec('BEGIN IMMEDIATE');
+  let n;
+  try {
+    db.prepare('DELETE FROM materials').run(); db.prepare('DELETE FROM files').run();
+    n = db.prepare('DELETE FROM orders').run().changes;
+    db.exec('COMMIT');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* ignore */ } throw e; }
+  stored.forEach(f => fs.rmSync(path.join(FILES_DIR, f), { force: true }));
+  if (withEmployees) { SET.employees = []; putSet('employees', []); }
+  log('warn', `ALL DATA CLEARED from the Settings screen: ${n} jobs, ${stored.length} files${withEmployees ? ', employee list' : ''}; database copy saved as ${path.basename(snap)}`);
+  broadcast();
+  return { jobs: n, files: stored.length, copy: path.basename(snap) };
+}
 function backup(startup) {
   try {
     const dir = path.join(DATA_DIR, 'backups');
@@ -488,7 +509,7 @@ function lastBackup() {
   catch { return null; }
 }
 function settingsView() {
-  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, 
+  return { name: SET.name, stages: STAGES.slice(), production: SET.production.slice(), dueSoonDays: SET.dueSoonDays, pageSeconds: SET.pageSeconds, employees: SET.employees.slice(),
     info: { orders: db.prepare('SELECT COUNT(*) n FROM orders').get().n, lastBackup: lastBackup(), screens: clients.size, boardKeySet: !!BOARD_KEY, pinChangedHere: !!PIN_HASH, production: PROD, now: now(), extract: !!ANTHROPIC_KEY, files: db.prepare('SELECT COUNT(*) n FROM files').get().n, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null } };
 }
 function intIn(v, lo, hi, label) {
@@ -502,6 +523,14 @@ function applySettings(body) {
   if (body.name !== undefined) { const v = typeof body.name === 'string' ? body.name.trim() : ''; if (!v || v.length > 60) throw bad('Board name must be 1 to 60 characters'); next.name = v; }
   if (body.dueSoonDays !== undefined) next.dueSoonDays = intIn(body.dueSoonDays, 0, 14, '"Due soon" days');
   if (body.pageSeconds !== undefined) next.pageSeconds = intIn(body.pageSeconds, 3, 120, 'Seconds per page');
+  if (body.employees !== undefined) {
+    if (!Array.isArray(body.employees)) throw bad('Employees must be a list of names');
+    const names = body.employees.map(x => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '')).filter(Boolean);
+    if (names.length > 200) throw bad('There can be at most 200 employees');
+    if (names.some(x => x.length > 60)) throw bad('An employee name must be 60 characters or fewer');
+    if (new Set(names.map(x => x.toLowerCase())).size !== names.length) throw bad('Employee names must be different from each other');
+    next.employees = names;
+  }
   if (body.stages !== undefined) {
     if (!Array.isArray(body.stages) || body.stages.length !== STAGES.length) throw bad(`There must be exactly ${STAGES.length} stages (adding or removing stages is done by IT)`);
     const names = body.stages.map(x => (typeof x === 'string' ? x.trim() : ''));
@@ -535,20 +564,21 @@ function applySettings(body) {
     }
   }
   if (next.stages && !next.production) putSet('production', SET.production);
-  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'production']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
+  for (const k of ['name', 'dueSoonDays', 'pageSeconds', 'production', 'employees']) if (next[k] !== undefined) { SET[k] = next[k]; putSet(k, next[k]); }
   broadcast();
 }
 
 // ---- Demo data (only with SEED=1 on an empty database) --------------------
 if ((process.env.SEED === '1' || process.argv.includes('--seed')) && !db.prepare('SELECT 1 FROM orders').get()) {
+  if (!SET.employees.length) { SET.employees = ['Carlos Mendez', 'Dana Wright', 'Jake Thompson', 'Luis Ortega', 'Maria Lopez', 'Sam Patel']; putSet('employees', SET.employees); }
   const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   [
-    ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Assembly', d(3), 1, 'Shop Crew 2', 80, 56, 0, 'Finish welds, then labeling', 1, 'M. Rivera'],
-    ['ATL18', 'FAB-0025', 'Conduit racks', 12, 0, 'Kitting Storage', d(6), 0, 'Shop Crew 1', 40, 0, 0, 'Stage miscellaneous material', 0, 'T. Nguyen'],
-    ['ATL16', 'FAB-0026', 'Strut assemblies', 48, 10, 'Kitting', d(2), 0, 'Shop Crew 3', 60, 20, 0, 'Finish kits for build sheet', 0, 'M. Rivera'],
-    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Assembly', d(-1), 0, 'Shop Crew 2', 50, 55, 0, 'Add crew, finish today', 1, 'D. Patel'],
-    ['ATL18', 'FAB-0028', 'Panel assemblies', 8, 8, 'QA/QC', d(1), 0, 'QC', 10, 6, 0, 'Inspect and sign off', 1, 'T. Nguyen'],
-    ['ATL22', 'FAB-0029', 'Hanger assemblies', 40, 40, 'Ready to Ship', d(0), 1, 'Shipping', 16, 12, 0, 'Load truck by 2pm', 0, 'D. Patel'],
+    ['ATL16', 'FAB-0024', 'Ductbank frames', 30, 18, 'Assembly', d(3), 1, 'Carlos Mendez', 80, 56, 0, 'Finish welds, then labeling', 1, 'M. Rivera'],
+    ['ATL18', 'FAB-0025', 'Conduit racks', 12, 0, 'Kitting Storage', d(6), 0, 'Jake Thompson', 40, 0, 0, 'Stage miscellaneous material', 0, 'T. Nguyen'],
+    ['ATL16', 'FAB-0026', 'Strut assemblies', 48, 10, 'Kitting', d(2), 0, 'Maria Lopez', 60, 20, 0, 'Finish kits for build sheet', 0, 'M. Rivera'],
+    ['ATL20', 'FAB-0027', 'Equipment racks', 10, 6, 'Assembly', d(-1), 0, 'Carlos Mendez', 50, 55, 0, 'Add crew, finish today', 1, 'D. Patel'],
+    ['ATL18', 'FAB-0028', 'Panel assemblies', 8, 8, 'QA/QC', d(1), 0, 'Dana Wright', 10, 6, 0, 'Inspect and sign off', 1, 'T. Nguyen'],
+    ['ATL22', 'FAB-0029', 'Hanger assemblies', 40, 40, 'Ready to Ship', d(0), 1, 'Luis Ortega', 16, 12, 0, 'Load truck by 2pm', 0, 'D. Patel'],
     ['ATL22', 'FAB-0030', 'Conduit bends', 36, 0, 'Material Procurement', d(8), 0, '', 30, 0, 1, 'Awaiting conduit delivery', 0, 'M. Rivera'],
     ['ATL24', 'FAB-0031', 'Switchgear skids', 4, 0, 'Request', '', 0, '', 0, 0, 0, 'PM to set due date', 1, 'D. Patel'],
   ].forEach(([job, wo, item, qty, qty_done, stage, due, priority, crew, budget_hours, actual_hours, hold, next_step, neta, pm]) => {
@@ -594,6 +624,11 @@ const server = http.createServer(async (req, res) => {
       pinGate(req);
       if (p === '/api/settings' && req.method === 'GET') return send(res, 200, settingsView());
       if (p === '/api/settings' && req.method === 'PUT') { applySettings(await readBody(req)); return send(res, 200, settingsView()); }
+      if (p === '/api/clear' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (!b || b.confirm !== 'CLEAR ALL') throw bad('Type CLEAR ALL to confirm');
+        return send(res, 200, clearAll(b.employees === true));
+      }
       if (p === '/api/settings/pin' && req.method === 'POST') {
         const b = await readBody(req), np = b && typeof b.pin === 'string' ? b.pin : '';
         if (!/^[\x21-\x7E]{6,64}$/.test(np)) throw bad('The new PIN must be 6 to 64 letters, numbers or symbols, with no spaces');
@@ -603,7 +638,7 @@ const server = http.createServer(async (req, res) => {
         log('info', `admin PIN changed from ${clientIp(req)}`);
         return send(res, 200, { ok: true });
       }
-      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.active(), boardKey: BOARD_KEY, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null, extract: !!ANTHROPIC_KEY });
+      if (p === '/api/orders' && req.method === 'GET') return send(res, 200, { stages: STAGES, orders: q.active(), employees: SET.employees, boardKey: BOARD_KEY, netaStage: NETA_IDX >= 0 ? STAGES[NETA_IDX] : null, extract: !!ANTHROPIC_KEY });
       if (p === '/api/catalog' && req.method === 'GET') {
         const lim = Math.min(Math.max(parseInt(url.searchParams.get('limit'), 10) || 100, 1), 500);
         return send(res, 200, { orders: q.catalog(url.searchParams.get('q') || '', lim, url.searchParams.get('job') || '') });

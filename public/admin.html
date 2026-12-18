@@ -39,6 +39,21 @@ label.chk input{width:auto;min-height:0}
 #settingsform h4{margin:14px 0 4px}
 .srow{display:flex;gap:10px;align-items:center;margin:6px 0}.srow .n{width:1.6em;color:var(--mute);text-align:right}.srow input[type=text]{flex:1}.srow label.chk{margin:0;white-space:nowrap}
 .tabs{display:flex;gap:8px;margin:10px 0 0}.tabs button{flex:1;max-width:240px}.tabs button.on{background:var(--navy);color:#fff}
+select.assign{width:auto;min-width:150px;max-width:100%;flex:1 1 150px}
+.cbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 8px}.cbar h3{margin:0 8px;flex:1 1 180px;text-align:center;font-size:20px}.cbar select{width:auto;flex:0 1 220px}
+.cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cwd{font-size:13px;font-weight:700;color:var(--mute);text-align:center;padding:2px 0;text-transform:uppercase}
+.cday{background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:104px;padding:4px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.cday.out{background:#f6f8fb;opacity:.65}.cday.today{border:2px solid var(--accent)}
+.cday .dn{font-size:13px;font-weight:700;color:var(--mute)}.cday.today .dn{color:var(--accent)}
+.cchip{display:block;width:100%;text-align:left;min-height:0;padding:3px 6px;border-radius:6px;background:#e3f0fb;color:var(--navy);font-size:12.5px;font-weight:700;line-height:1.2;overflow:hidden;border-left:4px solid var(--accent)}
+.cchip small{display:block;font-weight:500;color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cchip.late{background:#fde8e6;border-left-color:var(--bad)}.cchip.hold{background:#ece6ff;border-left-color:#7b5cff}.cchip.rush{background:#fff3cd;border-left-color:#e0a800}
+.cmore{background:transparent;color:var(--accent);min-height:0;padding:2px 4px;font-size:12.5px;text-align:left}
+.cagenda{display:none}.cagenda h4{margin:12px 0 4px;font-size:15px}.cagenda .cchip{margin:4px 0;font-size:15px;padding:8px 10px}
+.csec{margin-top:14px}.csec h4{margin:0 0 6px}.csec .cchip{display:inline-block;width:auto;max-width:100%;margin:0 6px 6px 0}
+@media (max-width:700px){.v-auto .cgrid{display:none}.v-auto .cagenda{display:block}}
+.v-list .cgrid{display:none}.v-list .cagenda{display:block}.v-grid .cagenda{display:none}.v-grid .cgwrap{overflow-x:auto}.v-grid .cgrid{min-width:640px}
 #detail{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}#detail h4{margin:14px 0 6px}
 .mrow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #eef1f6}.mrow input[type=checkbox]{width:26px;height:26px;min-height:0;flex:none}
 .mrow .mn{flex:1;min-width:0;overflow-wrap:anywhere}.mrow .mn.got{color:var(--mute);text-decoration:line-through}.mrow .mq{color:var(--mute);font-size:14px;white-space:nowrap}
@@ -115,6 +130,9 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
       <div><label for="s_page">TV: seconds per page when a column is full</label><input id="s_page" type="number" min="3" max="120" step="1"></div>
       <div><label for="s_soon">Turn cards amber this many days before due</label><input id="s_soon" type="number" min="0" max="14" step="1"></div>
     </div>
+    <h4>Employees</h4>
+    <p class="sub">One name per line. These names fill the “Assigned to” dropdown on every job and the Calendar filter. Removing a name here does not change jobs already assigned to that person.</p>
+    <textarea id="s_emps" rows="6" maxlength="12000" aria-label="Employee names"></textarea>
     <h4>Stages, in workflow order</h4>
     <p class="sub">Renaming a stage renames it on every job. Tick the stages where work is actively being done: those cards show cyan on the TV. The final stage is where jobs leave the board and go to the Catalog. Adding or removing stages is done by IT.</p>
     <div id="s_stages"></div>
@@ -129,9 +147,15 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
     <div class="row"><button type="button" id="p_save">Change PIN</button></div>
     <hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
     <h4>System</h4><div id="s_info" class="sub"></div>
+    <hr style="margin:18px 0;border:0;border-top:1px solid var(--line)">
+    <h4 style="color:var(--bad)">Clear all data</h4>
+    <p class="sub">Deletes every job, its material list and its uploaded files so you can start from an empty board, for example to test with your own work. Settings, stage names and the PIN are kept. A copy of the database is saved on the server first, but uploaded files are removed for good. This cannot be undone from this page.</p>
+    <label class="chk"><input type="checkbox" id="c_emps"> Also clear the employee list</label>
+    <div class="row"><input id="c_word" autocomplete="off" placeholder="Type CLEAR ALL to confirm" aria-label="Type CLEAR ALL to confirm" style="flex:1 1 220px"><button type="button" class="del" id="c_go" disabled>Clear all data</button></div>
+    <div id="c_err" role="alert"></div>
     <p class="sub">The web address, HTTPS, the data disk, backups and the TV access key are controlled by IT.</p>
   </form>
-  <div class="tabs"><button type="button" id="tab_active" class="on">Active jobs</button><button type="button" id="tab_cat" class="sec">Catalog (shipped)</button></div>
+  <div class="tabs"><button type="button" id="tab_active" class="on">Active jobs</button><button type="button" id="tab_cal" class="sec">Calendar</button><button type="button" id="tab_cat" class="sec">Catalog (shipped)</button></div>
   <div id="list"></div>
 </div></div>
 <div id="labels"></div>
@@ -141,13 +165,13 @@ details ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 <script>
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], CATALL = [], FILES = [];
+let PIN = localStorage.getItem('pin') || '', BKEY = '', STAGES = [], ORDERS = [], EDIT = null, BUSY = false, ONCE = false, NETA = null, EXTRACT = false, VIEW = 'active', CAT = [], CATALL = [], FILES = [], EMPS = [], CALM = new Date(new Date().getFullYear(), new Date().getMonth(), 1), CALEMP = '', CALX = new Set(), CALV = '';   // CALV: '' = grid on wide screens and list on narrow ones, or the user's own choice
 
 const FIELDS = [
   ['job', 'Job number *', 'text', { required: 1, maxlength: 40 }], ['wo', 'Work order #', 'text', { maxlength: 40 }], ['pm', 'Project manager', 'text', { maxlength: 60 }],
   ['item', 'Assembly *', 'text', { required: 1, maxlength: 120 }], ['qty', 'Qty ordered *', 'number', { required: 1, min: 1, step: 1 }],
   ['qty_done', 'Qty complete', 'number', { min: 0, step: 1 }], ['stage', 'Stage', 'select'], ['neta', 'Requires NETA testing', 'chk'], ['neta_done', 'NETA testing complete', 'chk'],
-  ['due', 'Required delivery (needed to leave Request)', 'date'], ['crew', 'Assigned crew', 'text', { maxlength: 60 }],
+  ['due', 'Required delivery (needed to leave Request)', 'date'], ['crew', 'Assigned to', 'emp'],
   ['budget_hours', 'Budget hours', 'number', { min: 0, step: 'any' }], ['actual_hours', 'Actual hours', 'number', { min: 0, step: 'any' }],
   ['priority', 'Priority', 'sel01', { 0: 'Normal', 1: 'RUSH' }], ['hold', 'On hold / awaiting material', 'sel01', { 0: 'No', 1: 'Yes' }],
   ['next_step', 'Next step (shown on TV)', 'text', { maxlength: 160 }], ['notes', 'Notes (private, not shown on TV)', 'text', { maxlength: 1000 }],
@@ -168,7 +192,8 @@ function signOut(note) { localStorage.removeItem('pin'); PIN = ''; $('app').hidd
 
 async function load() {
   try {
-    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; draw(); if (VIEW === 'catalog') loadCatalog();   // keep the Catalog tab fresh too
+    const j = await api('orders'); STAGES = j.stages; ORDERS = j.orders; NETA = j.netaStage; EXTRACT = !!j.extract; EMPS = j.employees || []; BKEY = j.boardKey || ''; $('tvlink').href = '/' + (BKEY ? '?key=' + encodeURIComponent(BKEY) : ''); $('net').style.display = 'none'; if (!(document.activeElement && document.activeElement.classList.contains('assign'))) draw();   // do not close a dropdown the user has open
+    if (VIEW === 'catalog') loadCatalog();   // keep the Catalog tab fresh too
     const p = new URLSearchParams(location.search);
     if (!ONCE && (p.get('wo') || p.get('id'))) {
       ONCE = true; const wo = p.get('wo'), id = p.get('id');
@@ -200,6 +225,7 @@ function pills(o) {
 function draw() {
   fillJobs();
   if (VIEW === 'catalog') return drawCatalog();
+  if (VIEW === 'calendar') return drawCal();
   const list = visible();
   const rows = list.map(o => {
     const i = STAGES.indexOf(o.stage), d = days(o.due), late = d !== null && d < 0;
@@ -222,10 +248,74 @@ function draw() {
     const hold = el('button', 'sec', o.hold ? t('Release hold') : t('Put on hold')); hold.onclick = () => patch(o.id, { hold: o.hold ? 0 : 1 }, hold);
     const ed = el('button', 'sec', t('Edit')); ed.onclick = () => openForm(o);
     const lb = el('button', 'sec', t('Label')); lb.onclick = () => printLabels([o]);
-    b.append(back, adv, hold, ed, lb); c.append(b); return c;
+    const as = el('select', 'assign'); as.setAttribute('aria-label', t('Assigned to')); empOptions(as, o.crew); as.onchange = () => patch(o.id, { crew: as.value }, as);
+    b.append(back, adv, hold, ed, lb, as); c.append(b); return c;
   });
   if (!rows.length) rows.push(el('p', 'sub', ORDERS.length ? t('No matching orders. Clear the Job # or search box.') : t('No active work orders. Tap “+ New” to add one.')));
   $('list').replaceChildren(...rows);
+}
+
+// ---- Employees dropdown ----
+function empOptions(sel, cur) {
+  sel.replaceChildren(new Option(t('Unassigned'), ''));
+  EMPS.forEach(n => sel.append(new Option(n, n)));
+  if (cur && !EMPS.includes(cur)) sel.append(new Option(t('{n} (not on the list)', { n: cur }), cur));   // a name typed before the list existed stays selectable
+  sel.value = cur || '';
+}
+
+// ---- Calendar: every active job on its delivery date, one month at a time ----
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function chip(o) {
+  const d = days(o.due), cls = o.hold ? 'hold' : d !== null && d < 0 ? 'late' : o.priority ? 'rush' : '';
+  const b = el('button', 'cchip ' + cls); b.type = 'button'; b.append(document.createTextNode(`${o.wo || o.job}${o.wo ? ' · ' + o.job : ''}`));
+  b.append(el('small', '', `${o.crew || t('Unassigned')} · ${I.stage(o.stage)}`));
+  b.title = `${o.wo || o.job} · ${o.job} — ${o.item}\n${o.crew || t('Unassigned')} · ${I.stage(o.stage)}${o.due ? ' · ' + t('due {d}', { d: o.due }) : ''}${o.hold ? ' · ' + t('⏸ ON HOLD') : ''}`;
+  b.onclick = () => openForm(o); return b;
+}
+function drawCal() {
+  const who = [...new Set(ORDERS.map(o => o.crew).filter(Boolean).concat(EMPS))].sort((a, b) => a.localeCompare(b));
+  const list = visible().filter(o => !CALEMP || (CALEMP === '\u0000none' ? !o.crew : o.crew === CALEMP));
+  const by = {}; list.forEach(o => { if (o.due) (by[o.due] = by[o.due] || []).push(o); });
+  const first = ymd(CALM), todayKey = ymd(new Date()), monthName = cap(CALM.toLocaleDateString(I.loc, { month: 'long', year: 'numeric' }));
+  const inMonth = list.filter(o => o.due && o.due.slice(0, 7) === first.slice(0, 7)).length;
+  const bar = el('div', 'cbar'), prev = el('button', 'sec', t('◀ Previous')), now = el('button', 'sec', t('This month')), next = el('button', 'sec', t('Next month ▶'));
+  prev.onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
+  next.onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 1); drawCal(); };
+  now.onclick = () => { const d = new Date(); CALM = new Date(d.getFullYear(), d.getMonth(), 1); drawCal(); };
+  const sel = el('select'); sel.setAttribute('aria-label', t('Show jobs assigned to')); sel.append(new Option(t('Everyone'), ''), new Option(t('Unassigned'), '\u0000none'), ...who.map(n => new Option(n, n))); sel.value = CALEMP;
+  sel.onchange = () => { CALEMP = sel.value; drawCal(); };
+  const narrow = matchMedia('(max-width:700px)').matches, showing = CALV || (narrow ? 'list' : 'grid');
+  const vb = el('button', 'sec', showing === 'grid' ? t('List view') : t('Month view')); vb.type = 'button'; vb.onclick = () => { CALV = showing === 'grid' ? 'list' : 'grid'; drawCal(); };
+  bar.append(prev, el('h3', '', monthName), now, next, vb, sel);
+  const out = [bar, el('p', 'sub', t('{n} due this month', { n: inMonth }) + ' · ' + t('Click a job to open it.'))];
+  // month grid (wide screens)
+  const grid = el('div', 'cgrid');
+  for (let i = 0; i < 7; i++) grid.append(el('div', 'cwd', new Date(2023, 0, 1 + i).toLocaleDateString(I.loc, { weekday: 'short' })));
+  const start = new Date(CALM.getFullYear(), CALM.getMonth(), 1 - CALM.getDay()), weeks = Math.ceil((CALM.getDay() + new Date(CALM.getFullYear(), CALM.getMonth() + 1, 0).getDate()) / 7);
+  for (let k = 0; k < weeks * 7; k++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + k), key = ymd(d), jobs = by[key] || [];
+    const cell = el('div', 'cday' + (d.getMonth() !== CALM.getMonth() ? ' out' : '') + (key === todayKey ? ' today' : ''));
+    cell.append(el('div', 'dn', String(d.getDate())));
+    const open = CALX.has(key), shown = open ? jobs : jobs.slice(0, 3);
+    shown.forEach(o => cell.append(chip(o)));
+    if (jobs.length > 3) { const m = el('button', 'cmore', open ? t('Show fewer') : t('+{n} more', { n: jobs.length - 3 })); m.type = 'button'; m.onclick = () => { open ? CALX.delete(key) : CALX.add(key); drawCal(); }; cell.append(m); }
+    grid.append(cell);
+  }
+  const gw = el('div', 'cgwrap'); gw.append(grid); out.push(gw);
+  // the same month as a day-by-day list (tablets held upright and phones)
+  const ag = el('div', 'cagenda'), last = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 0).getDate();
+  for (let n = 1; n <= last; n++) {
+    const d = new Date(CALM.getFullYear(), CALM.getMonth(), n), jobs = by[ymd(d)] || []; if (!jobs.length) continue;
+    ag.append(el('h4', '', cap(d.toLocaleDateString(I.loc, { weekday: 'long', month: 'short', day: 'numeric' }))), ...jobs.map(chip));
+  }
+  if (!ag.children.length) ag.append(el('p', 'sub', t('Nothing is due this month.')));
+  out.push(ag);
+  const earlier = list.filter(o => o.due && o.due < first && days(o.due) < 0 && CALM >= new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  if (earlier.length) { const s = el('div', 'csec'); s.append(el('h4', '', t('Overdue, due before this month')), ...earlier.map(chip)); out.push(s); }
+  const none = list.filter(o => !o.due);
+  if (none.length) { const s = el('div', 'csec'); s.append(el('h4', '', t('No delivery date yet')), ...none.map(chip)); out.push(s); }
+  const wrap = el('div', 'v-' + (CALV || 'auto')); wrap.append(...out); $('list').replaceChildren(wrap);
 }
 async function loadCatalog() {
   const my = loadCatalog.seq = (loadCatalog.seq || 0) + 1;
@@ -250,13 +340,14 @@ function drawCatalog() {
   $('list').replaceChildren(...rows);
 }
 function setView(v) {
-  VIEW = v; $('tab_active').className = v === 'active' ? 'on' : 'sec'; $('tab_cat').className = v === 'catalog' ? 'on' : 'sec';
-  $('filter').placeholder = t(v === 'active' ? 'Search job, WO, PM, crew, stage…' : 'Search shipped jobs…');
+  VIEW = v; $('tab_active').className = v === 'active' ? 'on' : 'sec'; $('tab_cal').className = v === 'calendar' ? 'on' : 'sec'; $('tab_cat').className = v === 'catalog' ? 'on' : 'sec';
+  $('filter').placeholder = t(v === 'catalog' ? 'Search shipped jobs…' : 'Search job, WO, PM, crew, stage…');
   if (v === 'catalog') loadCatalog(); else draw();
 }
-$('tab_active').onclick = () => setView('active'); $('tab_cat').onclick = () => setView('catalog');
+$('tab_active').onclick = () => setView('active'); $('tab_cal').onclick = () => setView('calendar'); $('tab_cat').onclick = () => setView('catalog');
 
 async function patch(id, body, btn) {
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // so the list redraws with the new value
   if (btn) btn.disabled = true;
   try { await api('orders/' + id, 'PATCH', body); await load(); if (VIEW === 'catalog') await loadCatalog(); }
   catch (e) { toast(e.message, true); if (e.status === 401) signOut(t('The PIN was changed. Please sign in again.')); await load(); }
@@ -281,12 +372,14 @@ function openForm(o) {
       continue;
     }
     const l = el('label', '', t(label)); l.htmlFor = 'f_' + k;
-    if (type === 'select') i = el('select');
+    if (type === 'select' || type === 'emp') i = el('select');
     else if (type === 'sel01') { i = el('select'); for (const v of [0, 1]) i.append(new Option(t(opt[v]), v)); }
     else { i = el('input'); i.type = type; if (type === 'number') i.inputMode = 'decimal'; for (const [a, b] of Object.entries(opt || {})) i.setAttribute(a, b); }
     i.id = 'f_' + k; i.name = k;
-    if (type !== 'select') i.value = o ? (o[k] ?? '') : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : ''));
+    if (type === 'emp') empOptions(i, o ? o.crew : '');
+    else if (type !== 'select') i.value = o ? (o[k] ?? '') : (k === 'qty' ? 1 : (type === 'sel01' ? 0 : ''));
     w.append(l, i); g.append(w);
+    if (type === 'emp' && !EMPS.length) w.append(el('div', 'sub', t('Add the employee names in Tools → Settings to fill this list.')));
   }
   fillStages($('f_stage'), !!(o && o.neta), o ? o.stage : STAGES[0]); $('f_neta_done').disabled = !$('f_neta').checked;
   if (o && !STAGES.includes(o.stage)) { $('f_stage').append(new Option(I.stage(o.stage), o.stage)); $('f_stage').value = o.stage; }
@@ -417,7 +510,7 @@ $('m_exgo').onclick = async () => {
 async function openSettings() {
   $('form').classList.remove('show');
   let g; try { g = await api('settings'); } catch (e) { toast(e.message, true); return; }
-  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays;
+  $('s_name').value = g.name; $('s_page').value = g.pageSeconds; $('s_soon').value = g.dueSoonDays; $('s_emps').value = (g.employees || []).join('\n');
   const box = $('s_stages'); box.replaceChildren();
   g.stages.forEach((st, i) => {
     const last = i === g.stages.length - 1, r = el('div', 'srow');
@@ -431,7 +524,7 @@ async function openSettings() {
   const i = g.info, yn = v => t(v ? 'yes' : 'no'), when = i.lastBackup ? new Date(i.lastBackup).toLocaleString(I.loc) : t('none yet');
   $('s_info').replaceChildren(...[t('Jobs in the database: {n}', { n: i.orders }), t('Files stored: {n} (kept on the server disk next to the database)', { n: i.files }), t('Reading material lists from build sheets: {v}', { v: i.extract ? t('on') : t('off (IT can turn it on)') }), t('Last backup: {v}', { v: when }), t('Screens connected right now (TVs and tablets): {n}', { n: i.screens }),
     t('TV address protected by an access key: {v}', { v: yn(i.boardKeySet) }), t('PIN changed on this page: {v}', { v: i.pinChangedHere ? t('yes') : t('no (still the one IT set)') })].map(x => el('div', '', x)));
-  $('s_err').textContent = ''; $('p_err').textContent = ''; $('p_new').value = ''; $('p_new2').value = '';
+  $('s_err').textContent = ''; $('p_err').textContent = ''; $('c_err').textContent = ''; $('c_word').value = ''; $('c_go').disabled = true; $('p_new').value = ''; $('p_new2').value = '';
   $('settingsform').classList.add('show'); $('settingsform').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 $('settingsbtn').onclick = openSettings;
@@ -442,10 +535,20 @@ $('settingsform').onsubmit = async e => {
   document.querySelectorAll('#s_stages .srow').forEach((r, i) => { stages.push(r.querySelector('input[type=text]').value); const c = r.querySelector('input[type=checkbox]'); if (c && c.checked) production.push(i); });
   BUSY = true; $('s_save').disabled = true;
   try {
-    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, stages, production });
+    await api('settings', 'PUT', { name: $('s_name').value, pageSeconds: $('s_page').value, dueSoonDays: $('s_soon').value, employees: $('s_emps').value.split('\n'), stages, production });
     toast(t('Settings saved')); await load(); await openSettings();
   } catch (x) { $('s_err').textContent = x.message; }
   finally { BUSY = false; $('s_save').disabled = false; }
+};
+$('c_word').oninput = () => { $('c_go').disabled = $('c_word').value.trim() !== 'CLEAR ALL'; };
+$('c_go').onclick = async () => {
+  $('c_err').textContent = '';
+  if ($('c_word').value.trim() !== 'CLEAR ALL' || !confirm(t('Delete ALL jobs, materials and files? This cannot be undone.'))) return;
+  try {
+    const r = await api('clear', 'POST', { confirm: 'CLEAR ALL', employees: $('c_emps').checked });
+    $('c_word').value = ''; $('c_emps').checked = false; $('c_go').disabled = true; $('settingsform').classList.remove('show'); $('form').classList.remove('show');
+    toast(t('All data cleared ({n} jobs removed).', { n: r.jobs })); setView('active'); await load();
+  } catch (x) { $('c_err').textContent = x.message; }
 };
 $('p_save').onclick = async () => {
   $('p_err').textContent = ''; const a = $('p_new').value, b = $('p_new2').value;

@@ -23,7 +23,7 @@ The status pill shows **Live** (instant updates), **Updates delayed** (the insta
 A job whose stage no longer exists in `STAGES` appears in an extra "⚠ Unknown stage" column rather than vanishing.
 
 ## What the crew can do (`/admin`)
-Advance / go back a stage, put on hold, edit any field, create and delete work orders, search, filter by **Job #** (type or pick it in the header box), open the **Catalog** of shipped jobs (and reopen one if it was shipped by mistake), upload files, keep each job's material checklist, and (under **Tools**) download a CSV, open the TV view or print QR labels for the jobs currently listed. **Label** on a job prints one 4×3 in QR sticker. Work order numbers must be unique. Scanning a label opens that job on the tablet (`/admin?wo=FAB-0024`). The page refreshes itself every few seconds, and edits only send the fields you changed, so two people editing the same job don't overwrite each other's other fields.
+Advance / go back a stage, put on hold, **assign an employee** (an “Assigned to” dropdown on every job card and in Edit, filled from the **Employees** list in Settings), see the **Calendar** tab (every active job on its delivery date, month by month, filterable by employee, with a day-by-day list on narrow screens), edit any field, create and delete work orders, search, filter by **Job #** (type or pick it in the header box), open the **Catalog** of shipped jobs (and reopen one if it was shipped by mistake), upload files, keep each job's material checklist, and (under **Tools**) download a CSV, open the TV view or print QR labels for the jobs currently listed. **Label** on a job prints one 4×3 in QR sticker. Work order numbers must be unique. Scanning a label opens that job on the tablet (`/admin?wo=FAB-0024`). The page refreshes itself every few seconds, and edits only send the fields you changed, so two people editing the same job don't overwrite each other's other fields.
 
 ## English / Spanish
 
@@ -34,6 +34,8 @@ Managers can change these without IT; the TV follows within a second:
 * **Board name** shown on the TV and browser tab.
 * **Stage names.** Renaming a stage renames it on every job in it (swapping two names works too). Adding or removing stages is an IT change.
 * **Which stages count as "in production"** (those on-schedule cards show cyan, and they feed the "In production" counter).
+* **Employees**: one name per line. They fill the “Assigned to” dropdown on every job and the Calendar filter. Removing a name does not change jobs already assigned to it.
+* **Clear all data**: deletes every job, material list and uploaded file so you can start from an empty board (type CLEAR ALL to enable it; optionally also clears the employee list). Settings and the PIN are kept. A database copy is saved as `backups/before-clear-….db` first, but uploaded files are deleted for good. Use it for testing; on a live shop it is a one-way door.
 * **Seconds per page** when a TV column has more jobs than fit, and **days before due when a card turns amber**.
 * **Change the shop PIN.** The new PIN is stored as a salted hash (never in plain text); tablets signed in with the old PIN are asked to sign in again.
 * **System** (read-only): jobs in the database, last backup, screens connected, whether the TV address needs a key.

@@ -98,6 +98,19 @@
     'Screens connected right now (TVs and tablets): {n}': 'Pantallas conectadas ahora (TV y tabletas): {n}', 'TV address protected by an access key: {v}': 'Dirección de la TV protegida con clave de acceso: {v}',
     'PIN changed on this page: {v}': 'PIN cambiado en esta página: {v}',
 
+    // ---- employees and calendar ----
+    'Calendar': 'Calendario', 'Assigned to': 'Asignado a', 'Unassigned': 'Sin asignar', '{n} (not on the list)': '{n} (no está en la lista)',
+    'Add the employee names in Tools → Settings to fill this list.': 'Agrega los nombres de los empleados en Herramientas → Configuración para llenar esta lista.',
+    'Employees': 'Empleados', 'Employee names': 'Nombres de los empleados',
+    'One name per line. These names fill the “Assigned to” dropdown on every job and the Calendar filter. Removing a name here does not change jobs already assigned to that person.': 'Un nombre por línea. Estos nombres llenan la lista “Asignado a” de cada trabajo y el filtro del Calendario. Quitar un nombre aquí no cambia los trabajos que ya tiene asignados esa persona.',
+    '◀ Previous': '◀ Anterior', 'This month': 'Este mes', 'Next month ▶': 'Mes siguiente ▶', 'Show jobs assigned to': 'Mostrar trabajos asignados a', 'Everyone': 'Todos',
+    '{n} due this month': '{n} con entrega este mes', 'Click a job to open it.': 'Toca un trabajo para abrirlo.', 'Show fewer': 'Mostrar menos', '+{n} more': '+{n} más',
+    'List view': 'Vista de lista', 'Month view': 'Vista de mes', 'Nothing is due this month.': 'No hay entregas este mes.', 'Overdue, due before this month': 'Atrasados, con entrega antes de este mes', 'No delivery date yet': 'Aún sin fecha de entrega',
+
+    'Clear all data': 'Borrar todos los datos', 'Type CLEAR ALL to confirm': 'Escribe CLEAR ALL para confirmar', 'Also clear the employee list': 'Borrar también la lista de empleados',
+    'Deletes every job, its material list and its uploaded files so you can start from an empty board, for example to test with your own work. Settings, stage names and the PIN are kept. A copy of the database is saved on the server first, but uploaded files are removed for good. This cannot be undone from this page.': 'Elimina todos los trabajos, sus listas de material y sus archivos subidos para que empieces con un tablero vacío, por ejemplo para probar con tu propio trabajo. Se conservan la configuración, los nombres de las etapas y el PIN. Primero se guarda una copia de la base de datos en el servidor, pero los archivos subidos se eliminan para siempre. No se puede deshacer desde esta página.',
+    'Delete ALL jobs, materials and files? This cannot be undone.': '¿Eliminar TODOS los trabajos, materiales y archivos? No se puede deshacer.', 'All data cleared ({n} jobs removed).': 'Se borraron todos los datos ({n} trabajos eliminados).',
+
     // ---- QR labels ----
     'Nothing to print': 'No hay nada que imprimir', 'Qty {q}': 'Cant. {q}', ' · Due {d}': ' · Entrega {d}', 'Scan to update': 'Escanea para actualizar',
     'Work order {w} was not found': 'No se encontró la orden de trabajo {w}',
@@ -141,6 +154,9 @@
     'Another build sheet is being read. Try again in a minute.': 'Se está leyendo otra hoja de construcción. Inténtalo de nuevo en un minuto.',
     'Automatic material lists are not set up on this server. Ask IT to set ANTHROPIC_API_KEY, or type the list in.': 'Las listas de material automáticas no están configuradas en este servidor. Pide a TI que configure ANTHROPIC_API_KEY, o escribe la lista a mano.',
     'The build sheet could not be read. Type the list in instead.': 'No se pudo leer la hoja de construcción. Escribe la lista a mano.',
+    'Type CLEAR ALL to confirm': 'Escribe CLEAR ALL para confirmar',
+    'Employees must be a list of names': 'Los empleados deben ser una lista de nombres', 'There can be at most 200 employees': 'Puede haber como máximo 200 empleados',
+    'An employee name must be 60 characters or fewer': 'Un nombre de empleado debe tener 60 caracteres o menos', 'Employee names must be different from each other': 'Los nombres de los empleados deben ser distintos entre sí',
     'Request body must be a JSON object': 'El cuerpo de la solicitud debe ser un objeto JSON',
   };
   const ERR_RE = [
